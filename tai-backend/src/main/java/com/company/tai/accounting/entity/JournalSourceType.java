@@ -7,5 +7,7 @@ public enum JournalSourceType {
     PAYMENT,
     EXPENSE,
     ADJUSTMENT,
-    CLOSING
+    CLOSING,
+    SALES_RETURN,
+    PURCHASE_RETURN
 }

@@ -3,6 +3,7 @@ export const SALE_STATUS_VARIANT = {
   CONFIRMED: 'navy',
   COMPLETED: 'success',
   CANCELLED: 'danger',
+  REVERSED: 'orange',
 }
 
 export const SALE_STATUS_LABEL = {
@@ -10,6 +11,7 @@ export const SALE_STATUS_LABEL = {
   CONFIRMED: 'Confirmed',
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
+  REVERSED: 'Reversed',
 }
 
 export const PAYMENT_TYPE_VARIANT = {

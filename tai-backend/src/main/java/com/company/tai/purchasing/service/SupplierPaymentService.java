@@ -11,6 +11,7 @@ import com.company.tai.purchasing.entity.PurchaseOrderLine;
 import com.company.tai.purchasing.entity.SupplierPayment;
 import com.company.tai.purchasing.repository.PurchaseOrderRepository;
 import com.company.tai.purchasing.repository.SupplierPaymentRepository;
+import com.company.tai.returns.service.PurchaseReturnService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ public class SupplierPaymentService {
     private final SupplierPaymentRepository supplierPaymentRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final JournalService journalService;
+    private final PurchaseReturnService purchaseReturnService;
 
     public List<SupplierPaymentDto> listForPurchaseOrder(Long purchaseOrderId) {
         return supplierPaymentRepository.findByPurchaseOrderIdOrderByPaymentDateDesc(purchaseOrderId)
@@ -39,7 +41,8 @@ public class SupplierPaymentService {
 
         // Outstanding balance mirrors the Accounts Payable liability JournalService posts in
         // postPurchaseReceiptEntry(): (received qty * unit cost) + VAT, summed across lines,
-        // less whatever has already been paid against this PO. A payment can never exceed that.
+        // less whatever has already been paid against this PO and any returns the supplier has
+        // credited against it (debit notes settled by ACCOUNT_CREDIT). A payment can never exceed that.
         BigDecimal receivedValue = po.getLines().stream()
                 .map(l -> l.getQuantityReceived().multiply(l.getUnitCost()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -48,7 +51,7 @@ public class SupplierPaymentService {
         BigDecimal alreadyPaid = supplierPaymentRepository.findByPurchaseOrderIdOrderByPaymentDateDesc(purchaseOrderId)
                 .stream().map(SupplierPayment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal outstanding = invoiceTotal.subtract(alreadyPaid);
+        BigDecimal outstanding = invoiceTotal.subtract(alreadyPaid).subtract(purchaseReturnService.amountCredited(po.getId()));
 
         if (request.amount().compareTo(outstanding) > 0) {
             throw new BusinessRuleException(

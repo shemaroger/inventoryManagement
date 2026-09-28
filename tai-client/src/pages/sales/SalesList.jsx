@@ -13,7 +13,7 @@ import TableSearchInput from '../../components/ui/TableSearchInput'
 import useDebouncedValue from '../../hooks/useDebouncedValue'
 import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT } from './statusBadge'
 
-const STATUS_OPTIONS = ['QUOTATION', 'CONFIRMED', 'COMPLETED', 'CANCELLED']
+const STATUS_OPTIONS = ['QUOTATION', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'REVERSED']
 
 export default function SalesList() {
   const { hasRole } = useAuth()
@@ -88,7 +88,7 @@ export default function SalesList() {
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <TableSearchInput value={searchInput} onChange={setSearchInput} placeholder="Search by sale # or customer name…" className="sm:w-72" />
+        <TableSearchInput value={searchInput} onChange={setSearchInput} placeholder="Search by sale #, invoice # or customer…" className="sm:w-72" />
         <Select value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} className="sm:w-56" aria-label="Filter by customer">
           <option value="">All customers</option>
           {customers.map((c) => (
@@ -111,6 +111,7 @@ export default function SalesList() {
             <thead className="bg-navy-50 text-navy-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Sale #</th>
+                <th className="px-4 py-3 font-medium">Invoice</th>
                 <th className="px-4 py-3 font-medium">Customer</th>
                 <th className="px-4 py-3 font-medium">Warehouse</th>
                 <th className="px-4 py-3 font-medium">Date</th>
@@ -120,7 +121,7 @@ export default function SalesList() {
               </tr>
             </thead>
             {loading ? (
-              <SkeletonRows rows={6} columns={7} />
+              <SkeletonRows rows={6} columns={8} />
             ) : (
               !error &&
               sales.length > 0 && (
@@ -132,6 +133,7 @@ export default function SalesList() {
                       className="cursor-pointer transition-colors duration-150 hover:bg-navy-50/50"
                     >
                       <td className="px-4 py-3 font-medium text-navy-800">#{s.id}</td>
+                      <td className="px-4 py-3 tabular-nums text-navy-600">{s.invoiceNumber || '—'}</td>
                       <td className="px-4 py-3 text-navy-600">{s.customerName}</td>
                       <td className="px-4 py-3 text-navy-600">{s.warehouseName}</td>
                       <td className="px-4 py-3 text-navy-600">{s.saleDate}</td>

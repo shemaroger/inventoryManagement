@@ -10,6 +10,8 @@ import java.util.List;
 
 public record SaleDto(
         Long id,
+        String invoiceNumber,
+        LocalDate invoiceDate,
         Long customerId,
         String customerName,
         Long warehouseId,

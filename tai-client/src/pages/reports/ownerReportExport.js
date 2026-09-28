@@ -1,61 +1,7 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import ExcelJS from 'exceljs'
-import axiosClient from '../../api/axiosClient'
-
-const NAVY = [16, 37, 64]
-const ORANGE = [226, 105, 10]
-
-function money(n) {
-  return Number(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-function downloadBlob(blob, filename) {
-  const url = window.URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  window.URL.revokeObjectURL(url)
-}
-
-// Company profile + logo are fetched fresh for every export rather than passed in, so the
-// letterhead always reflects whatever is currently saved on the Company Profile page.
-async function loadLetterhead() {
-  let company = null
-  try {
-    const res = await axiosClient.get('/company-settings')
-    company = res.data.data
-  } catch {
-    // Export must still work even if the company profile can't be reached — falls back to
-    // just the report content, no letterhead.
-  }
-
-  let logoDataUrl = null
-  const logoUrl = company?.logoUrl || '/logo.png'
-  try {
-    const res = await fetch(logoUrl)
-    const blob = await res.blob()
-    logoDataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result)
-      reader.onerror = reject
-      reader.readAsDataURL(blob)
-    })
-  } catch {
-    // Missing/unreachable logo shouldn't block the export either.
-  }
-
-  return { company, logoDataUrl }
-}
-
-function companyAddressLine(company) {
-  if (!company) return null
-  const parts = [company.addressLine, company.city, company.country].filter(Boolean)
-  return parts.length ? parts.join(', ') : null
-}
+import { NAVY, money, downloadBlob, loadLetterhead, drawLetterhead, companyAddressLine } from './pdfLetterhead'
 
 const ALL_SECTIONS = { financial: true, sales: true, inventory: true, purchasing: true, dailyRecords: true }
 
@@ -66,44 +12,7 @@ export async function exportOwnerReportPdf(report, sections = ALL_SECTIONS, dail
   const { financial, sales, inventory, purchasing, startDate, endDate } = report
 
   // ---------- Letterhead ----------
-  let cursorY = 16
-  const textX = logoDataUrl ? 32 : 14
-  if (logoDataUrl) {
-    const formatMatch = /^data:image\/(png|jpeg|jpg|webp);base64,/.exec(logoDataUrl)
-    if (formatMatch) {
-      try {
-        doc.addImage(logoDataUrl, formatMatch[1].toUpperCase(), 14, 10, 16, 16)
-      } catch {
-        // Unsupported image format — skip the logo rather than fail the whole export.
-      }
-    }
-  }
-
-  doc.setFontSize(15)
-  doc.setTextColor(...NAVY)
-  doc.setFont(undefined, 'bold')
-  doc.text(company?.legalName || 'Business Report', textX, cursorY)
-  doc.setFont(undefined, 'normal')
-
-  const address = companyAddressLine(company)
-  if (address) {
-    cursorY += 5
-    doc.setFontSize(9)
-    doc.setTextColor(120)
-    doc.text(address, textX, cursorY)
-  }
-  const contactBits = [company?.tinNumber ? `TIN ${company.tinNumber}` : null, company?.phone, company?.email].filter(Boolean)
-  if (contactBits.length) {
-    cursorY += 4.5
-    doc.setFontSize(9)
-    doc.setTextColor(120)
-    doc.text(contactBits.join('  ·  '), textX, cursorY)
-  }
-
-  cursorY = Math.max(cursorY, 22) + 6
-  doc.setDrawColor(...ORANGE)
-  doc.setLineWidth(0.8)
-  doc.line(14, cursorY, pageWidth - 14, cursorY)
+  let cursorY = drawLetterhead(doc, { company, logoDataUrl }, 'Business Report')
 
   cursorY += 7
   doc.setFontSize(13)

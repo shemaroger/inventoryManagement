@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -74,6 +75,7 @@ class SalesDomainIntegrationTest {
     private static Long saleId;          // CASH quotation -> completed
     private static Long creditSaleId;    // CREDIT sale used for payments
     private static Long cleanupSaleId2;  // insufficient-stock sale, cancelled
+    private static String cashInvoiceNumber;
 
     @AfterAll
     void cleanup() {
@@ -328,14 +330,62 @@ class SalesDomainIntegrationTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Order(38)
+    void sales_quotation_hasNoInvoice() throws Exception {
+        String response = mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(saleJson(customerId, warehouseId, "CASH", productId, 1)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode data = objectMapper.readTree(response).at("/data");
+        assertTrue(data.at("/invoiceNumber").isNull() || data.at("/invoiceNumber").isMissingNode(),
+                "A quotation must not have an invoice number");
+        long quotationId = data.at("/id").asLong();
+
+        mockMvc.perform(get("/api/sales/" + quotationId + "/invoice").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+
+        saleRepository.deleteById(quotationId);
+    }
+
+    @Test
     @org.junit.jupiter.api.Order(35)
+    void sales_completed_hasInvoice_paidInFullForCash() throws Exception {
+        String saleResponse = mockMvc.perform(get("/api/sales/" + saleId).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.invoiceNumber").value(org.hamcrest.Matchers.matchesPattern("INV-\\d{6}")))
+                .andExpect(jsonPath("$.data.invoiceDate").value(java.time.LocalDate.now().toString()))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode sale = objectMapper.readTree(saleResponse).at("/data");
+        cashInvoiceNumber = sale.at("/invoiceNumber").asText();
+        BigDecimal total = new BigDecimal(sale.at("/totalAmount").asText());
+
+        String invoiceResponse = mockMvc.perform(get("/api/sales/" + saleId + "/invoice").header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.invoiceNumber").value(cashInvoiceNumber))
+                .andExpect(jsonPath("$.data.sale.id").value(saleId))
+                .andExpect(jsonPath("$.data.customer.name").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode invoice = objectMapper.readTree(invoiceResponse).at("/data");
+        assertEquals(0, total.compareTo(new BigDecimal(invoice.at("/amountPaid").asText())),
+                "A CASH sale is paid in full at completion");
+        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(invoice.at("/balanceDue").asText())));
+
+        mockMvc.perform(get("/api/sales").param("search", cashInvoiceNumber).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(saleId));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(36)
     void sales_complete_alreadyCompleted_conflict() throws Exception {
         mockMvc.perform(patch("/api/sales/" + saleId + "/complete").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isConflict());
     }
 
     @Test
-    @org.junit.jupiter.api.Order(36)
+    @org.junit.jupiter.api.Order(37)
     void sales_cancel_completedSale_conflict() throws Exception {
         mockMvc.perform(patch("/api/sales/" + saleId + "/cancel").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isConflict());
@@ -370,6 +420,11 @@ class SalesDomainIntegrationTest {
 
         mockMvc.perform(patch("/api/sales/" + cleanupSaleId2 + "/cancel").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
+
+        assertTrue(saleRepository.findById(cleanupSaleId2).orElseThrow().getInvoiceNumber() == null,
+                "A rejected completion must not leave an invoice number on the sale");
+        mockMvc.perform(get("/api/sales/" + cleanupSaleId2 + "/invoice").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict());
     }
 
     // ---------- Credit limit enforcement ----------
@@ -406,6 +461,25 @@ class SalesDomainIntegrationTest {
         mockMvc.perform(patch("/api/sales/" + creditSaleId + "/complete?override=true").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(51)
+    void sales_creditInvoice_isNextInSeries_withFullBalanceDue() throws Exception {
+        String response = mockMvc.perform(get("/api/sales/" + creditSaleId + "/invoice").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode invoice = objectMapper.readTree(response).at("/data");
+
+        // The insufficient-stock completion (Order 40) failed in between: the series must still be
+        // gapless. Assumes nothing else completes a sale against the dev DB while this class runs.
+        long cashNumber = Long.parseLong(cashInvoiceNumber.substring(4));
+        long creditNumber = Long.parseLong(invoice.at("/invoiceNumber").asText().substring(4));
+        assertEquals(cashNumber + 1, creditNumber, "Invoice numbers must be sequential with no gaps");
+
+        BigDecimal total = new BigDecimal(invoice.at("/sale/totalAmount").asText());
+        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(invoice.at("/amountPaid").asText())));
+        assertEquals(0, total.compareTo(new BigDecimal(invoice.at("/balanceDue").asText())));
     }
 
     // ---------- Payments ----------
@@ -495,6 +569,27 @@ class SalesDomainIntegrationTest {
         mockMvc.perform(get("/api/customers/" + customerId + "/statement").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[-1].runningBalance").value(0.0));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(66)
+    void invoice_afterFullPayment_hasNoBalanceDue() throws Exception {
+        String response = mockMvc.perform(get("/api/sales/" + creditSaleId + "/invoice").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode invoice = objectMapper.readTree(response).at("/data");
+        assertEquals(0, new BigDecimal(invoice.at("/sale/totalAmount").asText())
+                .compareTo(new BigDecimal(invoice.at("/amountPaid").asText())));
+        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(invoice.at("/balanceDue").asText())));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(67)
+    void invoice_nonexistentSale_notFound_andNoAuth_unauthorized() throws Exception {
+        mockMvc.perform(get("/api/sales/999999999/invoice").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/sales/" + saleId + "/invoice"))
+                .andExpect(status().isUnauthorized());
     }
 
     private static String saleJson(Long custId, Long whId, String paymentType, Long prodId, Number qty) {

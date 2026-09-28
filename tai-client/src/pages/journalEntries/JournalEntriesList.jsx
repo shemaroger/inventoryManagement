@@ -11,13 +11,15 @@ import { TablePagination } from '../../components/ui/Table'
 import TableSearchInput from '../../components/ui/TableSearchInput'
 import useDebouncedValue from '../../hooks/useDebouncedValue'
 
-const SOURCE_OPTIONS = ['MANUAL', 'SALE', 'PURCHASE', 'PAYMENT', 'ADJUSTMENT']
+const SOURCE_OPTIONS = ['MANUAL', 'SALE', 'PURCHASE', 'PAYMENT', 'ADJUSTMENT', 'SALES_RETURN', 'PURCHASE_RETURN']
 const SOURCE_VARIANT = {
   MANUAL: 'navy',
   SALE: 'success',
   PURCHASE: 'orange',
   PAYMENT: 'neutral',
   ADJUSTMENT: 'danger',
+  SALES_RETURN: 'orange',
+  PURCHASE_RETURN: 'orange',
 }
 
 export default function JournalEntriesList() {

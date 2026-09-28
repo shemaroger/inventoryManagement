@@ -16,6 +16,11 @@ import com.company.tai.inventory.entity.StockAdjustment;
 import com.company.tai.purchasing.entity.PurchaseOrder;
 import com.company.tai.purchasing.entity.PurchasePaymentType;
 import com.company.tai.purchasing.entity.SupplierPayment;
+import com.company.tai.returns.entity.PurchaseReturn;
+import com.company.tai.returns.entity.RefundMethod;
+import com.company.tai.returns.entity.ReturnedItemCondition;
+import com.company.tai.returns.entity.SalesReturn;
+import com.company.tai.returns.entity.SalesReturnLine;
 import com.company.tai.sales.entity.PaymentType;
 import com.company.tai.sales.entity.Sale;
 import com.company.tai.sales.entity.SaleLine;
@@ -50,6 +55,7 @@ public class JournalService {
     private static final String ACCOUNTS_PAYABLE = "2000";
     private static final String VAT_PAYABLE = "2100";
     private static final String SALES_REVENUE = "4000";
+    private static final String SALES_RETURNS = "4100";
     private static final String COST_OF_GOODS_SOLD = "5000";
     private static final String INVENTORY_SHRINKAGE = "5200";
     private static final String RETAINED_EARNINGS = "3100";
@@ -59,7 +65,7 @@ public class JournalService {
     private static final java.util.Set<AdjustmentType> NO_LEDGER_EFFECT =
             java.util.Set.of(AdjustmentType.TRANSFER_IN, AdjustmentType.TRANSFER_OUT);
     private static final java.util.Set<AdjustmentType> INCREASING_TYPES =
-            java.util.Set.of(AdjustmentType.INCREASE, AdjustmentType.RECOUNT);
+            java.util.Set.of(AdjustmentType.INCREASE, AdjustmentType.RECOUNT, AdjustmentType.RETURN_IN);
 
     private final JournalEntryRepository journalEntryRepository;
     private final JournalEntryLineRepository journalEntryLineRepository;
@@ -246,6 +252,70 @@ public class JournalService {
                 + (adjustment.getReason() != null ? ": " + adjustment.getReason() : "");
 
         persistBalanced(LocalDate.now(), description, null, JournalSourceType.ADJUSTMENT, adjustment.getId(), lines);
+    }
+
+    // Mirror image of postSaleEntry() for the returned portion: the net value is debited to the
+    // Sales Returns contra-revenue account (not straight to Sales Revenue, so the P&L still shows
+    // gross sales and returns separately), output VAT on it is no longer owed to RRA, and the
+    // customer is repaid (Cash/Bank) or credited (Accounts Receivable). The cost side reverses
+    // COGS: goods back on the shelf go to Inventory, damaged goods are written off to Shrinkage.
+    public void postSalesReturnEntry(SalesReturn salesReturn) {
+        List<JournalEntryLine> lines = new ArrayList<>();
+        lines.add(debitLine(accountService.findByCode(SALES_RETURNS), salesReturn.getSubtotal()));
+        if (salesReturn.getVatAmount().compareTo(BigDecimal.ZERO) > 0) {
+            lines.add(debitLine(accountService.findByCode(VAT_PAYABLE), salesReturn.getVatAmount()));
+        }
+        // Usually one of these two is zero; a reversal of a part-paid CREDIT sale uses both.
+        if (salesReturn.getCreditedAmount().compareTo(BigDecimal.ZERO) > 0) {
+            lines.add(creditLine(accountService.findByCode(ACCOUNTS_RECEIVABLE), salesReturn.getCreditedAmount()));
+        }
+        if (salesReturn.getRefundedAmount().compareTo(BigDecimal.ZERO) > 0) {
+            lines.add(creditLine(settlementAccount(salesReturn.getRefundMethod(), ACCOUNTS_RECEIVABLE), salesReturn.getRefundedAmount()));
+        }
+
+        BigDecimal restockedCost = BigDecimal.ZERO;
+        BigDecimal damagedCost = BigDecimal.ZERO;
+        for (SalesReturnLine line : salesReturn.getLines()) {
+            BigDecimal cost = line.getProduct().getCostPrice().multiply(line.getQuantity()).setScale(2, java.math.RoundingMode.HALF_UP);
+            if (line.getCondition() == ReturnedItemCondition.RESTOCK) restockedCost = restockedCost.add(cost);
+            else damagedCost = damagedCost.add(cost);
+        }
+        BigDecimal totalCost = restockedCost.add(damagedCost);
+        if (totalCost.compareTo(BigDecimal.ZERO) > 0) {
+            if (restockedCost.compareTo(BigDecimal.ZERO) > 0) lines.add(debitLine(accountService.findByCode(INVENTORY), restockedCost));
+            if (damagedCost.compareTo(BigDecimal.ZERO) > 0) lines.add(debitLine(accountService.findByCode(INVENTORY_SHRINKAGE), damagedCost));
+            lines.add(creditLine(accountService.findByCode(COST_OF_GOODS_SOLD), totalCost));
+        }
+
+        Sale sale = salesReturn.getSale();
+        String saleRef = sale.getInvoiceNumber() != null ? sale.getInvoiceNumber() : "Sale #" + sale.getId();
+        String kind = salesReturn.isReversal() ? "Sale reversal " : "Customer return ";
+        persistBalanced(salesReturn.getReturnDate(), kind + salesReturn.getReturnNumber() + " — " + saleRef,
+                salesReturn.getReturnNumber(), JournalSourceType.SALES_RETURN, salesReturn.getId(), lines);
+    }
+
+    // Mirror image of postPurchaseReceiptEntry() for the returned portion: Inventory and Input
+    // VAT come back off at the PO's unit cost, and the supplier either refunds us (Cash/Bank) or
+    // reduces what we owe them (Accounts Payable).
+    public void postPurchaseReturnEntry(PurchaseReturn purchaseReturn) {
+        List<JournalEntryLine> lines = new ArrayList<>();
+        lines.add(debitLine(settlementAccount(purchaseReturn.getRefundMethod(), ACCOUNTS_PAYABLE), purchaseReturn.getTotalAmount()));
+        lines.add(creditLine(accountService.findByCode(INVENTORY), purchaseReturn.getSubtotal()));
+        if (purchaseReturn.getVatAmount().compareTo(BigDecimal.ZERO) > 0) {
+            lines.add(creditLine(accountService.findByCode(INPUT_VAT), purchaseReturn.getVatAmount()));
+        }
+
+        PurchaseOrder po = purchaseReturn.getPurchaseOrder();
+        persistBalanced(purchaseReturn.getReturnDate(), "Return to supplier " + purchaseReturn.getReturnNumber() + " — PO #" + po.getId(),
+                purchaseReturn.getReturnNumber(), JournalSourceType.PURCHASE_RETURN, purchaseReturn.getId(), lines);
+    }
+
+    private Account settlementAccount(RefundMethod method, String accountCreditCode) {
+        return switch (method) {
+            case CASH -> accountService.findByCode(CASH);
+            case MOBILE_MONEY, BANK_TRANSFER -> accountService.findByCode(BANK);
+            case ACCOUNT_CREDIT -> accountService.findByCode(accountCreditCode);
+        };
     }
 
     // Only meaningful for a CREDIT sale — a CASH sale already recognized the full amount to

@@ -47,6 +47,13 @@ public class Sale {
 
     private String notes;
 
+    // Assigned once, when the sale is COMPLETED — quotations and confirmed sales have no invoice.
+    @Column(name = "invoice_number", unique = true, length = 30)
+    private String invoiceNumber;
+
+    @Column(name = "invoice_date")
+    private LocalDate invoiceDate;
+
     @ManyToOne
     @JoinColumn(name = "created_by")
     private User createdBy;

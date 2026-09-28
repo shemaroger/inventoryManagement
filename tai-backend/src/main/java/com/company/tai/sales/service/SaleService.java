@@ -2,6 +2,7 @@ package com.company.tai.sales.service;
 
 import com.company.tai.accounting.service.JournalService;
 import com.company.tai.common.exception.BusinessRuleException;
+import com.company.tai.common.sequence.DocumentNumberService;
 import com.company.tai.common.tax.VatConstants;
 import com.company.tai.common.exception.ResourceNotFoundException;
 import com.company.tai.inventory.dto.StockAdjustmentRequest;
@@ -41,6 +42,7 @@ public class SaleService {
     private final StockService stockService;
     private final UserRepository userRepository;
     private final JournalService journalService;
+    private final DocumentNumberService documentNumberService;
 
     // Both reads need @Transactional: same open-in-view=false / lazy-collection reasoning as
     // PurchaseOrderService.search()/getById() — toDto() touches sale.getLines() after the
@@ -166,6 +168,11 @@ public class SaleService {
         }
 
         sale.setStatus(SaleStatus.COMPLETED);
+        // Drawn last, after every check above that could still reject the completion, and inside
+        // this same transaction — so a later rollback also rolls back the counter and the invoice
+        // series stays gapless.
+        sale.setInvoiceNumber(documentNumberService.next(DocumentNumberService.INVOICE, "INV-"));
+        sale.setInvoiceDate(LocalDate.now());
         // Same @Transactional boundary as the stock decrease above — a journal-posting failure
         // (e.g. a missing system account) rolls back the whole completion rather than leaving
         // stock moved with no matching accounting entry.
@@ -188,7 +195,7 @@ public class SaleService {
     // before the 18% VAT added on top at sale time (see VatConstants). grandTotal() is what the
     // customer actually pays / owes, and is what credit-limit checks and Customer.currentBalance
     // must use — using the net subtotal there would silently under-count real exposure by 18%.
-    private BigDecimal saleTotal(Sale sale) {
+    public BigDecimal saleTotal(Sale sale) {
         return sale.getLines().stream()
                 .map(this::lineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -223,7 +230,7 @@ public class SaleService {
                 .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
 
-    private SaleDto toDto(Sale sale) {
+    SaleDto toDto(Sale sale) {
         List<SaleLineDto> lineDtos = sale.getLines().stream()
                 .map(l -> new SaleLineDto(
                         l.getId(), l.getProduct().getId(), l.getProduct().getName(), l.getProduct().getSku(),
@@ -235,7 +242,7 @@ public class SaleService {
         BigDecimal vatAmount = VatConstants.vatOn(subtotal);
 
         return new SaleDto(
-                sale.getId(),
+                sale.getId(), sale.getInvoiceNumber(), sale.getInvoiceDate(),
                 sale.getCustomer().getId(), sale.getCustomer().getName(),
                 sale.getWarehouse().getId(), sale.getWarehouse().getName(),
                 sale.getStatus(), sale.getPaymentType(), sale.getSaleDate(), lineDtos,

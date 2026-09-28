@@ -2,6 +2,8 @@ package com.company.tai.sales.service;
 
 import com.company.tai.common.exception.ResourceNotFoundException;
 import com.company.tai.common.tax.VatConstants;
+import com.company.tai.returns.entity.SalesReturn;
+import com.company.tai.returns.repository.SalesReturnRepository;
 import com.company.tai.sales.dto.CustomerDto;
 import com.company.tai.sales.dto.CustomerRequest;
 import com.company.tai.sales.dto.CustomerStatementEntryDto;
@@ -32,6 +34,7 @@ public class CustomerService {
     private final CustomerRepository customerRepository;
     private final SaleRepository saleRepository;
     private final SalePaymentRepository salePaymentRepository;
+    private final SalesReturnRepository salesReturnRepository;
 
     public List<CustomerDto> listAll() {
         return customerRepository.findAll().stream().map(this::toDto).toList();
@@ -95,7 +98,10 @@ public class CustomerService {
 
         List<RawEntry> raw = new ArrayList<>();
         for (Sale sale : sales) {
-            if (sale.getStatus() == SaleStatus.COMPLETED && sale.getPaymentType() == com.company.tai.sales.entity.PaymentType.CREDIT) {
+            // REVERSED sales stay on the statement: the original charge happened, and the reversal
+            // credit note below is what cancels it.
+            boolean charged = sale.getStatus() == SaleStatus.COMPLETED || sale.getStatus() == SaleStatus.REVERSED;
+            if (charged && sale.getPaymentType() == com.company.tai.sales.entity.PaymentType.CREDIT) {
                 // VAT-inclusive — must match exactly what SaleService.complete() added to
                 // Customer.currentBalance, or this statement won't reconcile to the real balance.
                 BigDecimal subtotal = saleTotal(sale);
@@ -107,6 +113,14 @@ public class CustomerService {
             Sale sale = saleById.get(payment.getSale().getId());
             String label = "Payment on Sale #" + (sale != null ? sale.getId() : payment.getSale().getId());
             raw.add(new RawEntry(payment.getPaymentDate(), "PAYMENT", label, BigDecimal.ZERO, payment.getAmount()));
+        }
+        // Only returns credited to the customer's account touch their receivable; cash/bank
+        // refunds settle on the spot and never appear here (same as CASH sales).
+        List<SalesReturn> returns = saleIds.isEmpty() ? List.of() : salesReturnRepository.findBySaleIdInOrderByReturnDateAsc(saleIds);
+        for (SalesReturn ret : returns) {
+            if (ret.getCreditedAmount().compareTo(BigDecimal.ZERO) <= 0) continue;
+            String label = (ret.isReversal() ? "Reversal credit note " : "Credit note ") + ret.getReturnNumber() + " on Sale #" + ret.getSale().getId();
+            raw.add(new RawEntry(ret.getReturnDate(), "CREDIT_NOTE", label, BigDecimal.ZERO, ret.getCreditedAmount()));
         }
         raw.sort(Comparator.comparing(RawEntry::date));
 

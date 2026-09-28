@@ -3,6 +3,7 @@ package com.company.tai.sales.service;
 import com.company.tai.accounting.service.JournalService;
 import com.company.tai.common.exception.BusinessRuleException;
 import com.company.tai.common.exception.ResourceNotFoundException;
+import com.company.tai.returns.service.SalesReturnService;
 import com.company.tai.sales.dto.SalePaymentDto;
 import com.company.tai.sales.dto.SalePaymentRequest;
 import com.company.tai.sales.entity.Customer;
@@ -27,7 +28,7 @@ public class SalePaymentService {
     private final SalePaymentRepository salePaymentRepository;
     private final SaleRepository saleRepository;
     private final JournalService journalService;
-    private final SaleService saleService;
+    private final SalesReturnService salesReturnService;
 
     public List<SalePaymentDto> listForSale(Long saleId) {
         return salePaymentRepository.findBySaleIdOrderByPaymentDateDesc(saleId)
@@ -48,9 +49,8 @@ public class SalePaymentService {
                             + " — only a COMPLETED sale has a balance owed");
         }
 
-        BigDecimal alreadyPaid = salePaymentRepository.findBySaleIdOrderByPaymentDateDesc(saleId)
-                .stream().map(SalePayment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal balanceOwed = saleService.grandTotal(sale).subtract(alreadyPaid);
+        // Net of payments already made and of any returns credited to the customer's account.
+        BigDecimal balanceOwed = salesReturnService.balanceOwed(sale);
         if (request.amount().compareTo(balanceOwed) > 0) {
             throw new BusinessRuleException(
                     "Payment amount " + request.amount() + " exceeds the remaining balance owed of "

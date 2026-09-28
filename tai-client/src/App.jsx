@@ -23,6 +23,7 @@ import CustomerStatementPage from './pages/customers/CustomerStatementPage'
 import SalesList from './pages/sales/SalesList'
 import SaleFormPage from './pages/sales/SaleFormPage'
 import SaleDetailPage from './pages/sales/SaleDetailPage'
+import ReturnsPage from './pages/returns/ReturnsPage'
 import AskPage from './pages/ask/AskPage'
 import ForecastPage from './pages/forecast/ForecastPage'
 import AnomaliesList from './pages/anomalies/AnomaliesList'
@@ -80,6 +81,7 @@ export default function App() {
               <Route path="/sales" element={<SalesList />} />
               <Route path="/sales/new" element={<SaleFormPage />} />
               <Route path="/sales/:id" element={<SaleDetailPage />} />
+              <Route path="/returns" element={<ReturnsPage />} />
               <Route path="/ask" element={<AskPage />} />
               <Route path="/forecast" element={<ForecastPage />} />
               <Route path="/anomalies" element={<AnomaliesList />} />

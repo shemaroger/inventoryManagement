@@ -28,7 +28,7 @@ import java.util.Set;
 public class StockService {
 
     private static final Set<AdjustmentType> INCREASING_TYPES =
-            Set.of(AdjustmentType.INCREASE, AdjustmentType.TRANSFER_IN, AdjustmentType.RECOUNT);
+            Set.of(AdjustmentType.INCREASE, AdjustmentType.TRANSFER_IN, AdjustmentType.RECOUNT, AdjustmentType.RETURN_IN);
 
     private final StockItemRepository stockItemRepository;
     private final StockAdjustmentRepository stockAdjustmentRepository;
@@ -57,6 +57,9 @@ public class StockService {
     // without already handling the accounting effect itself. Auto-posts to the ledger.
     @Transactional
     public StockItemDto applyAdjustment(StockAdjustmentRequest request) {
+        if (request.adjustmentType() == AdjustmentType.RETURN_IN || request.adjustmentType() == AdjustmentType.RETURN_OUT) {
+            throw new BusinessRuleException("Returns must be recorded as a customer or supplier return, not as a manual stock adjustment");
+        }
         AdjustmentResult result = recordAdjustment(request);
         journalService.postStockAdjustmentEntry(result.adjustment());
         return toDto(result.stockItem());

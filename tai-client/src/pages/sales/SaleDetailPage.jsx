@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, PackageCheck, Ban, AlertTriangle, CreditCard } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, PackageCheck, Ban, AlertTriangle, CreditCard, FileText, Undo2, RotateCcw } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
@@ -9,12 +9,19 @@ import Badge from '../../components/ui/Badge'
 import { ErrorState } from '../../components/ui/ListStates'
 import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT } from './statusBadge'
 import SalePaymentModal from './SalePaymentModal'
+import { downloadInvoicePdf } from './invoicePdf'
+import ReverseSaleModal from './ReverseSaleModal'
+import ReturnGoodsModal from '../returns/ReturnGoodsModal'
+import ReturnsTable from '../returns/ReturnsTable'
+import { refundOptions, returnedByLine } from '../returns/returnLabels'
+import { downloadCreditNotePdf } from '../returns/returnNotePdf'
 
 export default function SaleDetailPage() {
   const { id } = useParams()
   const { hasRole } = useAuth()
   const canManage = hasRole('ADMIN') || hasRole('MANAGER')
   const isAdmin = hasRole('ADMIN')
+  const canReturn = canManage || hasRole('STAFF')
   const { showToast } = useToast()
 
   const [sale, setSale] = useState(null)
@@ -26,17 +33,26 @@ export default function SaleDetailPage() {
   const [creditBlock, setCreditBlock] = useState(null)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [recordingPayment, setRecordingPayment] = useState(false)
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false)
+  const [returns, setReturns] = useState([])
+  const [returnOpen, setReturnOpen] = useState(false)
+  const [savingReturn, setSavingReturn] = useState(false)
+  const [downloadingReturnId, setDownloadingReturnId] = useState(null)
+  const [reverseOpen, setReverseOpen] = useState(false)
+  const [reversing, setReversing] = useState(false)
 
   async function load() {
     setLoading(true)
     setError(null)
     try {
-      const [saleRes, paymentsRes] = await Promise.all([
+      const [saleRes, paymentsRes, returnsRes] = await Promise.all([
         axiosClient.get(`/sales/${id}`),
         axiosClient.get(`/sales/${id}/payments`),
+        axiosClient.get(`/sales/${id}/returns`),
       ])
       setSale(saleRes.data.data)
       setPayments(paymentsRes.data.data)
+      setReturns(returnsRes.data.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load sale')
     } finally {
@@ -114,6 +130,59 @@ export default function SaleDetailPage() {
     }
   }
 
+  async function handleDownloadInvoice() {
+    setDownloadingInvoice(true)
+    try {
+      await downloadInvoicePdf(id)
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to generate invoice', { type: 'error' })
+    } finally {
+      setDownloadingInvoice(false)
+    }
+  }
+
+  async function handleRecordReturn({ lines, ...rest }) {
+    setSavingReturn(true)
+    try {
+      const res = await axiosClient.post(`/sales/${id}/returns`, {
+        ...rest,
+        lines: lines.map((l) => ({ saleLineId: l.lineId, quantity: l.quantity, condition: l.condition })),
+      })
+      showToast(`Return ${res.data.data.returnNumber} recorded`, { type: 'success' })
+      setReturnOpen(false)
+      load()
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to record return', { type: 'error' })
+    } finally {
+      setSavingReturn(false)
+    }
+  }
+
+  async function handleReverse(payload) {
+    setReversing(true)
+    try {
+      const res = await axiosClient.post(`/sales/${id}/reverse`, payload)
+      showToast(`Sale reversed by credit note ${res.data.data.returnNumber}`, { type: 'success' })
+      setReverseOpen(false)
+      load()
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to reverse sale', { type: 'error' })
+    } finally {
+      setReversing(false)
+    }
+  }
+
+  async function handleDownloadCreditNote(r) {
+    setDownloadingReturnId(r.id)
+    try {
+      await downloadCreditNotePdf(r)
+    } catch {
+      showToast('Failed to generate credit note', { type: 'error' })
+    } finally {
+      setDownloadingReturnId(null)
+    }
+  }
+
   if (loading) {
     return <div className="h-40 animate-pulse rounded-lg bg-navy-100" />
   }
@@ -126,6 +195,17 @@ export default function SaleDetailPage() {
   const canComplete = canManage && sale.status === 'CONFIRMED'
   const canCancel = canManage && (sale.status === 'QUOTATION' || sale.status === 'CONFIRMED')
   const canPay = sale.status === 'COMPLETED' && sale.paymentType === 'CREDIT'
+  const returnedQty = returnedByLine(returns, 'saleLineId')
+  const returnLines = sale.lines.map((l) => ({
+    id: l.id,
+    productName: l.productName,
+    productSku: l.productSku,
+    returnable: Number(l.quantity) - (returnedQty[l.id] || 0),
+    unitAmount: Number(l.unitPrice) * (1 - Number(l.discountPercent) / 100),
+  }))
+  const canReturnNow = canReturn && sale.status === 'COMPLETED' && returnLines.some((l) => l.returnable > 0)
+  const canReverse = canManage && sale.status === 'COMPLETED' && returnLines.some((l) => l.returnable > 0)
+  const reversal = returns.find((r) => r.reversal)
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -143,6 +223,11 @@ export default function SaleDetailPage() {
             <Badge variant={PAYMENT_TYPE_VARIANT[sale.paymentType]}>{sale.paymentType}</Badge>
           </div>
           <p className="text-navy-400">{sale.customerName} · {sale.warehouseName} · {sale.saleDate}</p>
+          {sale.invoiceNumber && (
+            <p className="mt-1 text-sm text-navy-500">
+              Invoice <span className="font-medium text-navy-700">{sale.invoiceNumber}</span> · issued {sale.invoiceDate}
+            </p>
+          )}
           {sale.notes && <p className="mt-1 text-sm text-navy-500">{sale.notes}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -156,9 +241,24 @@ export default function SaleDetailPage() {
               <PackageCheck size={14} /> Complete
             </Button>
           )}
+          {sale.invoiceNumber && (
+            <Button variant="secondary" onClick={handleDownloadInvoice} loading={downloadingInvoice}>
+              <FileText size={14} /> Download invoice
+            </Button>
+          )}
+          {canReturnNow && (
+            <Button variant="secondary" onClick={() => setReturnOpen(true)} disabled={actioning}>
+              <Undo2 size={14} /> Return items
+            </Button>
+          )}
           {canPay && (
             <Button variant="secondary" onClick={() => setPaymentModalOpen(true)} disabled={actioning}>
               <CreditCard size={14} /> Record payment
+            </Button>
+          )}
+          {canReverse && (
+            <Button variant="ghost" onClick={() => setReverseOpen(true)} disabled={actioning} className="text-red-600 hover:bg-red-50">
+              <RotateCcw size={14} /> Reverse sale
             </Button>
           )}
           {canCancel && (
@@ -168,6 +268,16 @@ export default function SaleDetailPage() {
           )}
         </div>
       </div>
+
+      {reversal && (
+        <div className="flex items-start gap-2 rounded-md border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700">
+          <RotateCcw size={14} className="mt-0.5 shrink-0" />
+          <p>
+            Reversed on {reversal.returnDate} by credit note <span className="font-medium">{reversal.returnNumber}</span>
+            {reversal.createdByName ? ` (${reversal.createdByName})` : ''} — {reversal.reason}
+          </p>
+        </div>
+      )}
 
       {stockWarnings.length > 0 && (
         <div className="space-y-1 rounded-md border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700">
@@ -267,6 +377,35 @@ export default function SaleDetailPage() {
           )}
         </div>
       )}
+
+      <ReturnsTable
+        title="Returns (credit notes)"
+        returns={returns}
+        onDownload={handleDownloadCreditNote}
+        downloadingId={downloadingReturnId}
+      />
+
+      <ReturnGoodsModal
+        open={returnOpen}
+        onClose={() => setReturnOpen(false)}
+        onSubmit={handleRecordReturn}
+        saving={savingReturn}
+        title={`Customer return — ${sale.invoiceNumber || `Sale #${sale.id}`}`}
+        intro="Choose what the customer brought back. Items marked 'Back to stock' return to this sale's warehouse; damaged items are written off."
+        lines={returnLines}
+        showCondition
+        refundOptions={refundOptions(sale.paymentType)}
+        refundLabel="Settle with customer by"
+        submitLabel="Record return"
+      />
+
+      <ReverseSaleModal
+        open={reverseOpen}
+        onClose={() => setReverseOpen(false)}
+        onSubmit={handleReverse}
+        saving={reversing}
+        sale={sale}
+      />
 
       <SalePaymentModal
         open={paymentModalOpen}

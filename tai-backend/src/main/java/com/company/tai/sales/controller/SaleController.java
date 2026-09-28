@@ -3,8 +3,10 @@ package com.company.tai.sales.controller;
 import com.company.tai.common.dto.ApiResponse;
 import com.company.tai.sales.dto.ConfirmSaleResult;
 import com.company.tai.sales.dto.CreateSaleRequest;
+import com.company.tai.sales.dto.InvoiceDto;
 import com.company.tai.sales.dto.SaleDto;
 import com.company.tai.sales.entity.SaleStatus;
+import com.company.tai.sales.service.InvoiceService;
 import com.company.tai.sales.service.SaleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 public class SaleController {
 
     private final SaleService saleService;
+    private final InvoiceService invoiceService;
 
     @GetMapping
     public ApiResponse<Page<SaleDto>> search(
@@ -36,6 +39,11 @@ public class SaleController {
     @GetMapping("/{id}")
     public ApiResponse<SaleDto> getById(@PathVariable Long id) {
         return ApiResponse.ok(saleService.getById(id));
+    }
+
+    @GetMapping("/{id}/invoice")
+    public ApiResponse<InvoiceDto> getInvoice(@PathVariable Long id) {
+        return ApiResponse.ok(invoiceService.getForSale(id));
     }
 
     @PostMapping

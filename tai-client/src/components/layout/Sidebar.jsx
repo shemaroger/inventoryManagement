@@ -32,6 +32,7 @@ import {
   FileBarChart,
   LineChart as LineChartIcon,
   X,
+  Undo2,
 } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
@@ -60,6 +61,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/customers', label: 'Customers', icon: UserSquare2 },
       { to: '/sales', label: 'Sales', icon: ShoppingCart },
+      { to: '/returns', label: 'Returns', icon: Undo2 },
     ],
   },
   {

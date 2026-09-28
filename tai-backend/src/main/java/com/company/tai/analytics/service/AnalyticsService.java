@@ -292,7 +292,8 @@ public class AnalyticsService {
     private BigDecimal signedQuantity(StockAdjustment sa) {
         boolean increasing = sa.getAdjustmentType() == AdjustmentType.INCREASE
                 || sa.getAdjustmentType() == AdjustmentType.TRANSFER_IN
-                || sa.getAdjustmentType() == AdjustmentType.RECOUNT;
+                || sa.getAdjustmentType() == AdjustmentType.RECOUNT
+                || sa.getAdjustmentType() == AdjustmentType.RETURN_IN;
         return increasing ? sa.getQuantity() : sa.getQuantity().negate();
     }
 

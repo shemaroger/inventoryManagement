@@ -2,11 +2,15 @@ package com.company.tai.purchasing.repository;
 
 import com.company.tai.purchasing.entity.PurchaseOrder;
 import com.company.tai.purchasing.entity.PurchaseOrderStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
 
 public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Long> {
 
@@ -22,4 +26,10 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
                                 @Param("status") PurchaseOrderStatus status,
                                 @Param("search") String search,
                                 Pageable pageable);
+
+    // Row lock for operations that must not interleave on the same PurchaseOrder (e.g. two returns
+    // against the same lines both passing the "not already returned" check).
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT po FROM PurchaseOrder po WHERE po.id = :id")
+    Optional<PurchaseOrder> findByIdForUpdate(@Param("id") Long id);
 }

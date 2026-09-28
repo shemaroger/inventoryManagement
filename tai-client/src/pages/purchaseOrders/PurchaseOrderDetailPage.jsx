@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, PackageCheck, Ban, Send } from 'lucide-react'
+import { ArrowLeft, PackageCheck, Ban, Send, Undo2 } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
@@ -9,6 +9,10 @@ import Badge from '../../components/ui/Badge'
 import { ErrorState } from '../../components/ui/ListStates'
 import { PO_STATUS_VARIANT, PO_STATUS_LABEL } from './statusBadge'
 import ReceivePurchaseOrderModal from './ReceivePurchaseOrderModal'
+import ReturnGoodsModal from '../returns/ReturnGoodsModal'
+import ReturnsTable from '../returns/ReturnsTable'
+import { refundOptions, returnedByLine } from '../returns/returnLabels'
+import { downloadDebitNotePdf } from '../returns/returnNotePdf'
 
 export default function PurchaseOrderDetailPage() {
   const { id } = useParams()
@@ -22,13 +26,21 @@ export default function PurchaseOrderDetailPage() {
   const [error, setError] = useState(null)
   const [actioning, setActioning] = useState(false)
   const [receiveOpen, setReceiveOpen] = useState(false)
+  const [returns, setReturns] = useState([])
+  const [returnOpen, setReturnOpen] = useState(false)
+  const [savingReturn, setSavingReturn] = useState(false)
+  const [downloadingReturnId, setDownloadingReturnId] = useState(null)
 
   async function load() {
     setLoading(true)
     setError(null)
     try {
-      const res = await axiosClient.get(`/purchase-orders/${id}`)
-      setPo(res.data.data)
+      const [poRes, returnsRes] = await Promise.all([
+        axiosClient.get(`/purchase-orders/${id}`),
+        axiosClient.get(`/purchase-orders/${id}/returns`),
+      ])
+      setPo(poRes.data.data)
+      setReturns(returnsRes.data.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load purchase order')
     } finally {
@@ -81,6 +93,34 @@ export default function PurchaseOrderDetailPage() {
     }
   }
 
+  async function handleRecordReturn({ lines, ...rest }) {
+    setSavingReturn(true)
+    try {
+      const res = await axiosClient.post(`/purchase-orders/${id}/returns`, {
+        ...rest,
+        lines: lines.map((l) => ({ purchaseOrderLineId: l.lineId, quantity: l.quantity })),
+      })
+      showToast(`Return ${res.data.data.returnNumber} recorded`, { type: 'success' })
+      setReturnOpen(false)
+      load()
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to record return', { type: 'error' })
+    } finally {
+      setSavingReturn(false)
+    }
+  }
+
+  async function handleDownloadDebitNote(r) {
+    setDownloadingReturnId(r.id)
+    try {
+      await downloadDebitNotePdf(r)
+    } catch {
+      showToast('Failed to generate debit note', { type: 'error' })
+    } finally {
+      setDownloadingReturnId(null)
+    }
+  }
+
   if (loading) {
     return <div className="h-40 animate-pulse rounded-lg bg-navy-100" />
   }
@@ -92,6 +132,15 @@ export default function PurchaseOrderDetailPage() {
   const canSubmit = canManage && po.status === 'DRAFT'
   const canCancel = canManage && po.status !== 'RECEIVED' && po.status !== 'CANCELLED'
   const canReceiveNow = canReceive && (po.status === 'SUBMITTED' || po.status === 'PARTIALLY_RECEIVED')
+  const returnedQty = returnedByLine(returns, 'purchaseOrderLineId')
+  const returnLines = po.lines.map((l) => ({
+    id: l.id,
+    productName: l.productName,
+    productSku: l.productSku,
+    returnable: Number(l.quantityReceived) - (returnedQty[l.id] || 0),
+    unitAmount: Number(l.unitCost),
+  }))
+  const canReturnNow = canReceive && returnLines.some((l) => l.returnable > 0)
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -110,7 +159,7 @@ export default function PurchaseOrderDetailPage() {
           </div>
           <p className="text-navy-400">{po.supplierName} → {po.warehouseName} · {po.orderDate}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {canSubmit && (
             <Button onClick={handleSubmitPo} loading={actioning}>
               <Send size={14} /> Submit
@@ -119,6 +168,11 @@ export default function PurchaseOrderDetailPage() {
           {canReceiveNow && (
             <Button variant="secondary" onClick={() => setReceiveOpen(true)} disabled={actioning}>
               <PackageCheck size={14} /> Receive
+            </Button>
+          )}
+          {canReturnNow && (
+            <Button variant="secondary" onClick={() => setReturnOpen(true)} disabled={actioning}>
+              <Undo2 size={14} /> Return to supplier
             </Button>
           )}
           {canCancel && (
@@ -160,6 +214,27 @@ export default function PurchaseOrderDetailPage() {
         </table>
         </div>
       </div>
+
+      <ReturnsTable
+        title="Returns to supplier (debit notes)"
+        returns={returns}
+        onDownload={handleDownloadDebitNote}
+        downloadingId={downloadingReturnId}
+      />
+
+      <ReturnGoodsModal
+        open={returnOpen}
+        onClose={() => setReturnOpen(false)}
+        onSubmit={handleRecordReturn}
+        saving={savingReturn}
+        title={`Return to ${po.supplierName} — PO #${po.id}`}
+        intro={`Returned goods leave ${po.warehouseName} and are valued at this purchase order's unit cost.`}
+        lines={returnLines}
+        showCondition={false}
+        refundOptions={refundOptions(po.paymentType)}
+        refundLabel="Supplier settles by"
+        submitLabel="Record return"
+      />
 
       <ReceivePurchaseOrderModal
         open={receiveOpen}
