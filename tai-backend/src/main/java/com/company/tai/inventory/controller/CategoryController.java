@@ -19,24 +19,25 @@ public class CategoryController {
     private final CategoryService categoryService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<List<CategoryDto>> listAll() {
         return ApiResponse.ok(categoryService.listAll());
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('CATALOG_MANAGE')")
     public ApiResponse<CategoryDto> create(@Valid @RequestBody CategoryRequest request) {
         return ApiResponse.ok("Category created", categoryService.create(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('CATALOG_MANAGE')")
     public ApiResponse<CategoryDto> update(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
         return ApiResponse.ok("Category updated", categoryService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('CATALOG_MANAGE')")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         categoryService.delete(id);
         return ApiResponse.ok("Category deleted", null);

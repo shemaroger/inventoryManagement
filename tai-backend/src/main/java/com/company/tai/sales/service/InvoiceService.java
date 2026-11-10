@@ -26,24 +26,29 @@ public class InvoiceService {
         // A REVERSED sale keeps its invoice — the invoice was issued and is cancelled by a credit
         // note, never deleted — so it stays downloadable (and shows a zero balance).
         boolean invoiced = sale.getStatus() == SaleStatus.COMPLETED || sale.getStatus() == SaleStatus.REVERSED;
-        if (!invoiced || sale.getInvoiceNumber() == null) {
-            throw new BusinessRuleException(
-                    "Sale #" + saleId + " has no invoice — invoices are issued when a sale is COMPLETED (current status: "
-                            + sale.getStatus() + ")");
+        SaleDto saleDto = saleService.toDto(sale);
+        Customer c = sale.getCustomer();
+        var customerDto = new InvoiceDto.InvoiceCustomerDto(c.getName(), c.getContactPerson(), c.getPhone(), c.getEmail(), c.getAddress());
+
+        // Before completion there is no invoice yet — the same document prints as a quotation
+        // (or proforma invoice once confirmed), with nothing paid and no invoice number.
+        if (!invoiced) {
+            if (sale.getStatus() == SaleStatus.CANCELLED) {
+                throw new BusinessRuleException("Sale #" + saleId + " was cancelled — there is nothing to print");
+            }
+            return new InvoiceDto(null, null, saleDto, customerDto, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, saleDto.totalAmount());
         }
 
-        SaleDto saleDto = saleService.toDto(sale);
         BigDecimal total = saleDto.totalAmount();
         BigDecimal amountPaid = salesReturnService.amountPaid(sale);
         BigDecimal amountCredited = salesReturnService.amountCredited(saleId);
         BigDecimal amountRefunded = salesReturnService.amountRefunded(saleId);
 
-        Customer c = sale.getCustomer();
         return new InvoiceDto(
                 sale.getInvoiceNumber(),
                 sale.getInvoiceDate(),
                 saleDto,
-                new InvoiceDto.InvoiceCustomerDto(c.getName(), c.getContactPerson(), c.getPhone(), c.getEmail(), c.getAddress()),
+                customerDto,
                 amountPaid,
                 amountCredited,
                 amountRefunded,

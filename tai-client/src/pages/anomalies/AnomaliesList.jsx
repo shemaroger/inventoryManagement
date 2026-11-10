@@ -23,10 +23,10 @@ const SEVERITY_VARIANT = { low: 'neutral', medium: 'orange', high: 'danger' }
 const STATUS_VARIANT = { OPEN: 'orange', REVIEWED: 'success', DISMISSED: 'neutral' }
 
 export default function AnomaliesList() {
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const isAdmin = hasRole('ADMIN')
+  const isAdmin = can('AUDIT_VIEW')
 
   const [anomalies, setAnomalies] = useState([])
   const [totalElements, setTotalElements] = useState(0)

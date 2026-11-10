@@ -17,6 +17,8 @@ public interface ReorderSuggestionRepository extends JpaRepository<ReorderSugges
 
     long countByStatus(ReorderSuggestionStatus status);
 
+    List<ReorderSuggestion> findByStatusOrderByUrgencyScoreDesc(ReorderSuggestionStatus status);
+
     List<ReorderSuggestion> findTop5ByStatusOrderByUrgencyScoreDesc(ReorderSuggestionStatus status);
 
     @Query("SELECT r FROM ReorderSuggestion r WHERE " +

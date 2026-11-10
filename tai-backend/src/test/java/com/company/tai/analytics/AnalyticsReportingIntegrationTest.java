@@ -110,11 +110,19 @@ class AnalyticsReportingIntegrationTest {
                 .andExpect(status().isOk()).andReturn();
         adminToken = body(adminVerify).path("data").path("accessToken").asText();
 
-        var staffReg = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"JUnit Analytics Staff\",\"email\":\"" + staffEmail
                                 + "\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk());
+        // Registration no longer returns a session — the STAFF user logs in like everyone else.
+        var staffLogin = body(mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + staffEmail + "\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk()).andReturn());
+        var staffVerify = mockMvc.perform(post("/api/auth/verify-otp").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"challengeToken\":\"" + staffLogin.path("data").path("challengeToken").asText()
+                                + "\",\"code\":\"" + staffLogin.path("data").path("debugCode").asText() + "\"}"))
                 .andExpect(status().isOk()).andReturn();
-        staffToken = body(staffReg).path("data").path("accessToken").asText();
+        staffToken = body(staffVerify).path("data").path("accessToken").asText();
     }
 
     @AfterAll
@@ -233,6 +241,38 @@ class AnalyticsReportingIntegrationTest {
         var r = doGet("/api/dashboard/sales-trend?days=7", adminToken);
         assertEquals(200, sc(r));
         assertEquals(7, body(r).path("data").path("points").size());
+    }
+
+    @Test
+    @Order(23)
+    void overview_reportViewOnly_twelveMonths_consistentKpis() throws Exception {
+        assertEquals(403, sc(doGet("/api/dashboard/overview", staffToken)));
+        assertEquals(400, sc(doGet("/api/dashboard/overview?days=3", adminToken)));
+
+        var r = doGet("/api/dashboard/overview?days=30", adminToken);
+        assertEquals(200, sc(r));
+        var data = body(r).path("data");
+        assertEquals(12, data.path("monthly").size(), "Always the last 12 months, empty ones included");
+        assertTrue(data.path("salesByCategory").size() <= 6, "Donut keeps at most 6 slices");
+        assertTrue(data.path("topProducts").size() <= 5);
+        assertTrue(data.path("recentSales").size() <= 8);
+        assertEquals(30, data.path("daily").size(), "One point per day of the period");
+        int dailyOrders = 0;
+        for (var d : data.path("daily")) dailyOrders += d.path("orders").asInt();
+        assertEquals(data.path("orders").path("current").asInt(), dailyOrders, "Daily orders add up to the period's orders");
+        assertEquals(data.path("orders").path("current").asInt(), data.path("statusCounts").path("completed").asInt(),
+                "Completed count matches the orders KPI");
+
+        // Average order value is revenue / orders for the same period.
+        double revenue = data.path("revenue").path("current").asDouble();
+        int orders = data.path("orders").path("current").asInt();
+        double aov = data.path("averageOrderValue").path("current").asDouble();
+        assertEquals(orders == 0 ? 0 : revenue / orders, aov, 0.01);
+
+        // Category shares add up to ~100% whenever there were sales.
+        double shares = 0;
+        for (var slice : data.path("salesByCategory")) shares += slice.path("sharePercent").asDouble();
+        if (data.path("salesByCategory").size() > 0) assertEquals(100.0, shares, 0.6);
     }
 
     @Test

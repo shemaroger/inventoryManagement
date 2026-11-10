@@ -24,7 +24,7 @@ public class CompanySettingsController {
     }
 
     @PutMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
     public ApiResponse<CompanySettingsDto> update(@Valid @RequestBody UpdateCompanySettingsRequest request) {
         return ApiResponse.ok("Company profile updated", companySettingsService.update(request));
     }

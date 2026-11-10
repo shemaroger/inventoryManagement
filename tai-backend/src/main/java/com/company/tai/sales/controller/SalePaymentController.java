@@ -19,12 +19,13 @@ public class SalePaymentController {
     private final SalePaymentService salePaymentService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('SALE_VIEW')")
     public ApiResponse<List<SalePaymentDto>> list(@PathVariable Long saleId) {
         return ApiResponse.ok(salePaymentService.listForSale(saleId));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PAYMENT_RECORD')")
     public ApiResponse<SalePaymentDto> record(@PathVariable Long saleId, @Valid @RequestBody SalePaymentRequest request) {
         return ApiResponse.ok("Payment recorded", salePaymentService.recordForSale(saleId, request));
     }

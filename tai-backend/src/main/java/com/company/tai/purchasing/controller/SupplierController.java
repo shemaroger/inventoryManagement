@@ -19,31 +19,32 @@ public class SupplierController {
     private final SupplierService supplierService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PURCHASE_VIEW')")
     public ApiResponse<List<SupplierDto>> listAll() {
         return ApiResponse.ok(supplierService.listAll());
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<SupplierDto> create(@Valid @RequestBody SupplierRequest request) {
         return ApiResponse.ok("Supplier created", supplierService.create(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<SupplierDto> update(@PathVariable Long id, @Valid @RequestBody SupplierRequest request) {
         return ApiResponse.ok("Supplier updated", supplierService.update(id, request));
     }
 
     @PatchMapping("/{id}/deactivate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<Void> deactivate(@PathVariable Long id) {
         supplierService.deactivate(id);
         return ApiResponse.ok("Supplier deactivated", null);
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         supplierService.delete(id);
         return ApiResponse.ok("Supplier deleted", null);

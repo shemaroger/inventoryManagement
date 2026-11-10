@@ -28,23 +28,26 @@ public class AiController {
     private final UnifiedForecastService unifiedForecastService;
 
     @PostMapping("/query")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<AiQueryResponse> query(@Valid @RequestBody AiQueryRequest request) {
         return ApiResponse.ok(aiQueryService.answer(request.question()));
     }
 
     @GetMapping("/forecast/{productId}")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<ForecastDto> forecast(@PathVariable Long productId) {
         return ApiResponse.ok(forecastService.forecast(productId));
     }
 
     @PostMapping("/suggest-purchase-order")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<PurchaseOrderSuggestion> suggestPurchaseOrder(@RequestBody(required = false) SuggestPurchaseOrderRequest request) {
         SuggestPurchaseOrderRequest effective = request != null ? request : new SuggestPurchaseOrderRequest(null, null);
         return ApiResponse.ok(purchaseOrderCopilotService.suggest(effective));
     }
 
     @GetMapping("/seasonal-demand")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<SeasonalDemandDto> seasonalDemand(
             @RequestParam Long productId,
             @RequestParam(defaultValue = "month") String period) {
@@ -52,6 +55,7 @@ public class AiController {
     }
 
     @GetMapping("/seasonal-demand/predict")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<SeasonalPredictionDto> predictSeasonalDemand(
             @RequestParam Long productId,
             @RequestParam(defaultValue = "month") String period,
@@ -64,6 +68,7 @@ public class AiController {
     }
 
     @GetMapping("/forecast")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<UnifiedForecastDto> unifiedForecast(
             @RequestParam Long productId,
             @RequestParam String horizon,
@@ -72,6 +77,7 @@ public class AiController {
     }
 
     @GetMapping("/forecast/at-risk")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<List<AtRiskItemDto>> atRisk(
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(defaultValue = "week") String horizon) {
@@ -79,13 +85,13 @@ public class AiController {
     }
 
     @GetMapping("/query-examples")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
     public ApiResponse<List<AiQueryExampleDto>> listQueryExamples() {
         return ApiResponse.ok(aiQueryService.listExamples());
     }
 
     @PostMapping("/query-examples")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
     public ApiResponse<AiQueryExampleDto> addQueryExample(@Valid @RequestBody AiQueryExampleRequest request) {
         return ApiResponse.ok("Training example added", aiQueryService.addExample(request));
     }

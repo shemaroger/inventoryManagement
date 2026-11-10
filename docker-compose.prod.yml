@@ -1,0 +1,65 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: mapleco_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tai_db
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Africa/Kigali
+    volumes:
+      - mapleco_pgdata:/var/lib/postgresql/data
+    networks:
+      - mapleco_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d tai_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./tai-backend
+      dockerfile: Dockerfile.backend
+    container_name: mapleco_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/tai_db
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      EMAIL_USERNAME: ${EMAIL_USERNAME}
+      EMAIL_PASSWORD: ${EMAIL_PASSWORD}
+      FRONTEND_URL: https://mapleco-tai.com
+      CORS_ORIGINS: https://mapleco-tai.com,https://www.mapleco-tai.com
+      UPLOAD_BASE_PATH: /app/uploads/products
+      SELF_REGISTRATION_ENABLED: ${SELF_REGISTRATION_ENABLED:-false}
+      TZ: Africa/Kigali
+    volumes:
+      - mapleco_uploads:/app/uploads
+    networks:
+      - mapleco_net
+
+  frontend:
+    build:
+      context: ./tai-client
+      dockerfile: Dockerfile.frontend
+    container_name: mapleco_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks:
+      - mapleco_net
+
+networks:
+  mapleco_net:
+    name: mapleco_net
+    driver: bridge
+
+volumes:
+  mapleco_pgdata:
+  mapleco_uploads:

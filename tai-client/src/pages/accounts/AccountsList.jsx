@@ -29,8 +29,8 @@ const TYPE_BADGE = {
 }
 
 export default function AccountsList() {
-  const { hasRole } = useAuth()
-  const isAdmin = hasRole('ADMIN')
+  const { can } = useAuth()
+  const isAdmin = can('ACCOUNT_MANAGE')
   const { showToast } = useToast()
   const navigate = useNavigate()
 

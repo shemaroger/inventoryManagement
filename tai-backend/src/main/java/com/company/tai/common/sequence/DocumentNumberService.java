@@ -19,6 +19,7 @@ public class DocumentNumberService {
     public static final String INVOICE = "INVOICE";
     public static final String CREDIT_NOTE = "CREDIT_NOTE";
     public static final String DEBIT_NOTE = "DEBIT_NOTE";
+    public static final String STOCK_REQUEST = "STOCK_REQUEST";
 
     private final DocumentSequenceRepository documentSequenceRepository;
 

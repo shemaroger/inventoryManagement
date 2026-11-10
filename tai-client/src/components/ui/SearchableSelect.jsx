@@ -103,7 +103,7 @@ export default function SearchableSelect({
         )}
 
         {open && (
-          <div className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-navy-100 bg-white py-1 shadow-lg">
+          <div className="animate-tai-scale-in absolute z-30 mt-1 max-h-64 origin-top w-full overflow-y-auto rounded-md border border-navy-100 bg-white py-1 shadow-lg">
             {visible.length === 0 ? (
               <p className="px-3 py-2 text-sm text-navy-400">No matches</p>
             ) : (

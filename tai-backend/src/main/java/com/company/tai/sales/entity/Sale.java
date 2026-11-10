@@ -5,6 +5,7 @@ import com.company.tai.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -46,6 +47,16 @@ public class Sale {
     private List<SaleLine> lines = new ArrayList<>();
 
     private String notes;
+
+    // Partial payment (CREDIT sales only): paid straight away, recorded as a SalePayment when the
+    // sale is completed. Zero for a plain credit sale.
+    @Column(name = "deposit_amount", nullable = false)
+    @Builder.Default
+    private BigDecimal depositAmount = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "deposit_method", length = 20)
+    private SalePaymentMethod depositMethod;
 
     // Assigned once, when the sale is COMPLETED — quotations and confirmed sales have no invoice.
     @Column(name = "invoice_number", unique = true, length = 30)

@@ -6,6 +6,7 @@ import com.company.tai.user.dto.ChallengeTokenRequest;
 import com.company.tai.user.dto.LoginChallengeResponse;
 import com.company.tai.user.dto.LoginRequest;
 import com.company.tai.user.dto.RegisterRequest;
+import com.company.tai.user.dto.RegisterResponse;
 import com.company.tai.user.dto.VerifyOtpRequest;
 import com.company.tai.user.service.AuthService;
 import jakarta.validation.Valid;
@@ -20,7 +21,7 @@ public class AuthController {
     private final AuthService authService;
 
     @PostMapping("/register")
-    public ApiResponse<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ApiResponse<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ApiResponse.ok("User registered successfully", authService.register(request));
     }
 

@@ -15,9 +15,9 @@ import SupplierModal from './SupplierModal'
 import DeleteSupplierModal from './DeleteSupplierModal'
 
 export default function SuppliersList() {
-  const { hasRole } = useAuth()
-  const canEdit = hasRole('ADMIN') || hasRole('MANAGER')
-  const canDeactivate = hasRole('ADMIN')
+  const { can } = useAuth()
+  const canEdit = can('PURCHASE_MANAGE')
+  const canDeactivate = can('PURCHASE_MANAGE')
   const { showToast } = useToast()
 
   const [suppliers, setSuppliers] = useState([])

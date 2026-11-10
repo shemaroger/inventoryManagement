@@ -16,8 +16,8 @@ const URGENCY_VARIANT = { low: 'neutral', medium: 'orange', high: 'danger' }
 const STATUS_VARIANT = { OPEN: 'orange', ORDERED: 'success', DISMISSED: 'neutral', RESOLVED: 'success' }
 
 export default function ReordersList() {
-  const { hasRole } = useAuth()
-  const canAct = hasRole('ADMIN') || hasRole('MANAGER')
+  const { can } = useAuth()
+  const canAct = can('PURCHASE_MANAGE')
   const { showToast } = useToast()
 
   const [suggestions, setSuggestions] = useState([])

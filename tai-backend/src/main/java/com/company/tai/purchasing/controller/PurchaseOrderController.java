@@ -22,6 +22,7 @@ public class PurchaseOrderController {
     private final PurchaseOrderService purchaseOrderService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PURCHASE_VIEW')")
     public ApiResponse<Page<PurchaseOrderDto>> search(
             @RequestParam(required = false) Long supplierId,
             @RequestParam(required = false) PurchaseOrderStatus status,
@@ -34,36 +35,37 @@ public class PurchaseOrderController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('PURCHASE_VIEW')")
     public ApiResponse<PurchaseOrderDto> getById(@PathVariable Long id) {
         return ApiResponse.ok(purchaseOrderService.getById(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<PurchaseOrderDto> create(@Valid @RequestBody CreatePurchaseOrderRequest request) {
         return ApiResponse.ok("Purchase order created", purchaseOrderService.create(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<PurchaseOrderDto> update(@PathVariable Long id, @Valid @RequestBody CreatePurchaseOrderRequest request) {
         return ApiResponse.ok("Purchase order updated", purchaseOrderService.update(id, request));
     }
 
     @PatchMapping("/{id}/submit")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<PurchaseOrderDto> submit(@PathVariable Long id) {
         return ApiResponse.ok("Purchase order submitted", purchaseOrderService.submit(id));
     }
 
     @PatchMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<PurchaseOrderDto> cancel(@PathVariable Long id) {
         return ApiResponse.ok("Purchase order cancelled", purchaseOrderService.cancel(id));
     }
 
     @PostMapping("/{id}/receive")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','STAFF')")
+    @PreAuthorize("hasAuthority('STOCK_RECEIVE')")
     public ApiResponse<PurchaseOrderDto> receive(@PathVariable Long id, @Valid @RequestBody ReceivePurchaseOrderRequest request) {
         return ApiResponse.ok("Goods received", purchaseOrderService.receive(id, request));
     }

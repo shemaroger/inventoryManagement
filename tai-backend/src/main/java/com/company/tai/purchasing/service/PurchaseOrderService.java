@@ -84,7 +84,7 @@ public class PurchaseOrderService {
     // line set; orphanRemoval on PurchaseOrder.lines cleans up any lines no longer present.
     @Transactional
     public PurchaseOrderDto update(Long id, CreatePurchaseOrderRequest request) {
-        PurchaseOrder po = findOrThrow(id);
+        PurchaseOrder po = findForUpdateOrThrow(id);
         if (po.getStatus() != PurchaseOrderStatus.DRAFT) {
             throw new BusinessRuleException("Only a DRAFT purchase order can be edited (current status: " + po.getStatus() + ")");
         }
@@ -130,7 +130,7 @@ public class PurchaseOrderService {
     // re-locking any editable state.
     @Transactional
     public PurchaseOrderDto submit(Long id) {
-        PurchaseOrder po = findOrThrow(id);
+        PurchaseOrder po = findForUpdateOrThrow(id);
         if (po.getStatus() != PurchaseOrderStatus.DRAFT) {
             throw new BusinessRuleException("Only a DRAFT purchase order can be submitted (current status: " + po.getStatus() + ")");
         }
@@ -140,7 +140,7 @@ public class PurchaseOrderService {
 
     @Transactional
     public PurchaseOrderDto cancel(Long id) {
-        PurchaseOrder po = findOrThrow(id);
+        PurchaseOrder po = findForUpdateOrThrow(id);
         if (po.getStatus() == PurchaseOrderStatus.RECEIVED || po.getStatus() == PurchaseOrderStatus.CANCELLED) {
             throw new BusinessRuleException("Cannot cancel a purchase order with status " + po.getStatus());
         }
@@ -150,7 +150,7 @@ public class PurchaseOrderService {
 
     @Transactional
     public PurchaseOrderDto receive(Long id, ReceivePurchaseOrderRequest request) {
-        PurchaseOrder po = findOrThrow(id);
+        PurchaseOrder po = findForUpdateOrThrow(id);
         if (po.getStatus() != PurchaseOrderStatus.SUBMITTED && po.getStatus() != PurchaseOrderStatus.PARTIALLY_RECEIVED) {
             throw new BusinessRuleException("Cannot receive against a purchase order with status " + po.getStatus());
         }
@@ -197,6 +197,12 @@ public class PurchaseOrderService {
         journalService.postPurchaseReceiptEntry(po, receivedValue);
 
         return toDto(po);
+    }
+
+    // Locked: edits, submission, cancellation and receipts on one PO must not interleave.
+    private PurchaseOrder findForUpdateOrThrow(Long id) {
+        return purchaseOrderRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Purchase order not found with id: " + id));
     }
 
     private PurchaseOrder findOrThrow(Long id) {

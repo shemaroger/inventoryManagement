@@ -14,9 +14,9 @@ import BrandModal from './BrandModal'
 import DeleteBrandModal from './DeleteBrandModal'
 
 export default function BrandsList() {
-  const { hasRole } = useAuth()
-  const canEdit = hasRole('ADMIN') || hasRole('MANAGER')
-  const canDelete = hasRole('ADMIN')
+  const { can } = useAuth()
+  const canEdit = can('CATALOG_MANAGE')
+  const canDelete = can('CATALOG_MANAGE')
   const { showToast } = useToast()
 
   const [brands, setBrands] = useState([])

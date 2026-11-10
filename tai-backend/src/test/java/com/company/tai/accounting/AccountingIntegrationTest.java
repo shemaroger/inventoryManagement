@@ -104,7 +104,6 @@ class AccountingIntegrationTest {
                 staffEmail);
         JsonNode staffResp = postJson("/api/auth/register", staffReg, null);
         assertEquals(200, status(staffResp));
-        staffToken = staffResp.path("data").path("accessToken").asText();
 
         // Public self-registration always grants STAFF regardless of the roleName supplied
         // (intentional — see AuthService.register), so elevate this user to ADMIN directly in
@@ -123,6 +122,14 @@ class AccountingIntegrationTest {
         JsonNode verifyResp = postJson("/api/auth/verify-otp", verifyReq, null);
         assertEquals(200, status(verifyResp));
         adminToken = verifyResp.path("data").path("accessToken").asText();
+
+        // Registration no longer returns a session — the STAFF user logs in like everyone else.
+        JsonNode staffLogin = postJson("/api/auth/login", String.format("{\"email\":\"%s\",\"password\":\"Password123!\"}", staffEmail), null);
+        assertEquals(200, status(staffLogin));
+        JsonNode staffVerify = postJson("/api/auth/verify-otp", String.format("{\"challengeToken\":\"%s\",\"code\":\"%s\"}",
+                staffLogin.path("data").path("challengeToken").asText(), staffLogin.path("data").path("debugCode").asText()), null);
+        assertEquals(200, status(staffVerify));
+        staffToken = staffVerify.path("data").path("accessToken").asText();
     }
 
     @AfterAll

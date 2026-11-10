@@ -91,7 +91,8 @@ class AuthUserSecurityIntegrationTest {
         JsonNode node = objectMapper.readTree(response);
         assertEquals("STAFF", node.at("/data/roles/0").asText(),
                 "Public registration must never grant a self-chosen privileged role (privilege escalation)");
-        adminToken = node.at("/data/accessToken").asText();
+        assertTrue(node.at("/data/accessToken").isMissingNode(),
+                "Registration must not hand out a session — that would skip the emailed second factor");
     }
 
     @Test

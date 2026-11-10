@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Plus, Wallet } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
@@ -13,6 +14,8 @@ import { TablePagination } from '../../components/ui/Table'
 const emptyForm = { date: new Date().toISOString().slice(0, 10), description: '', expenseAccountId: '', amount: '', paymentSource: 'CASH' }
 
 export default function CashManagementPage() {
+  const { can } = useAuth()
+  const canRecord = can('CASH_MANAGE')
   const { showToast } = useToast()
 
   const [expenseAccounts, setExpenseAccounts] = useState([])
@@ -98,6 +101,7 @@ export default function CashManagementPage() {
         <p className="text-navy-400">Record cash or bank expenditures — posts the matching accounting entry automatically.</p>
       </div>
 
+      {canRecord && (
       <form onSubmit={handleSubmit} className="space-y-4 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="Date" type="date" value={form.date} onChange={(e) => update('date', e.target.value)} />
@@ -139,6 +143,7 @@ export default function CashManagementPage() {
           </Button>
         </div>
       </form>
+      )}
 
       {error && <ErrorState message={error} />}
 

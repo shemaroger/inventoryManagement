@@ -65,6 +65,9 @@ spring:
 app:
   mail:
     from: ${EMAIL_USERNAME:no-reply@tai.local}
+  auth:
+    # Public sign-up (POST /api/auth/register). Off: administrators create accounts on the Users page.
+    self-registration-enabled: ${SELF_REGISTRATION_ENABLED:false}
   otp:
     length: 6
     expiry-minutes: 5
@@ -73,11 +76,24 @@ app:
     base-path: ${UPLOAD_BASE_PATH:./uploads/products}
   anomaly:
     quantity-std-dev-threshold: ${ANOMALY_QUANTITY_STD_DEV_THRESHOLD:3.0}
+  # Where links in notification emails point (the web app's address).
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  notifications:
+    # Email each notification as well as showing it in the app.
+    email-enabled: ${NOTIFICATIONS_EMAIL_ENABLED:true}
   reorder:
     schedule-cron: ${REORDER_SCHEDULE_CRON:0 0 */6 * * *}
+    # Re-check a product the moment its stock changes (the schedule above remains as a safety net).
+    realtime-enabled: ${REORDER_REALTIME_ENABLED:true}
     level-multiplier: ${REORDER_LEVEL_MULTIPLIER:2.0}
+  stock-requests:
+    # Turn open reorder suggestions into AUTO stock requests after each reorder evaluation.
+    auto-generate: ${STOCK_REQUESTS_AUTO_GENERATE:true}
+    # Don't auto-request a product/warehouse again for this many days after a request for it was rejected or cancelled.
+    rejection-cooldown-days: ${STOCK_REQUESTS_REJECTION_COOLDOWN_DAYS:7}
   jwt:
-    secret: ${JWT_SECRET:change-this-to-a-long-random-secret-in-production-min-256-bits}
+    # No default on purpose — see JwtService. Unset means a random key per start (dev only).
+    secret: ${JWT_SECRET:}
     access-token-expiration-ms: 3600000
     refresh-token-expiration-ms: 604800000
   cors:

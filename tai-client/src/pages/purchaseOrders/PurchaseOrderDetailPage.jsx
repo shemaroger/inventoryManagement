@@ -16,9 +16,10 @@ import { downloadDebitNotePdf } from '../returns/returnNotePdf'
 
 export default function PurchaseOrderDetailPage() {
   const { id } = useParams()
-  const { hasRole } = useAuth()
-  const canManage = hasRole('ADMIN') || hasRole('MANAGER')
-  const canReceive = canManage || hasRole('STAFF')
+  const { can } = useAuth()
+  const canManage = can('PURCHASE_MANAGE')
+  const canReceive = can('STOCK_RECEIVE')
+  const canReturn = can('RETURN_PROCESS')
   const { showToast } = useToast()
 
   const [po, setPo] = useState(null)
@@ -140,7 +141,7 @@ export default function PurchaseOrderDetailPage() {
     returnable: Number(l.quantityReceived) - (returnedQty[l.id] || 0),
     unitAmount: Number(l.unitCost),
   }))
-  const canReturnNow = canReceive && returnLines.some((l) => l.returnable > 0)
+  const canReturnNow = canReturn && returnLines.some((l) => l.returnable > 0)
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -184,7 +185,25 @@ export default function PurchaseOrderDetailPage() {
       </div>
 
       <div className="overflow-hidden rounded-lg border border-navy-100 bg-white shadow-sm">
-        <div className="overflow-x-auto">
+        <ul className="divide-y divide-navy-100 sm:hidden">
+          {po.lines.map((l) => (
+            <li key={l.id} className="px-4 py-3 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium text-navy-800">{l.productName}</p>
+                  <p className="text-xs text-navy-400">{l.productSku}</p>
+                </div>
+                <p className="shrink-0 tabular-nums font-medium text-navy-800">
+                  {(Number(l.quantityOrdered) * Number(l.unitCost)).toFixed(2)}
+                </p>
+              </div>
+              <p className="mt-1 text-xs tabular-nums text-navy-500">
+                {l.quantityOrdered} × {Number(l.unitCost).toFixed(2)} · received {l.quantityReceived}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
         <table className="w-full text-left text-sm">
           <thead className="bg-navy-50 text-navy-500">
             <tr>

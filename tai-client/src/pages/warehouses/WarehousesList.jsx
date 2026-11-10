@@ -75,9 +75,9 @@ function WarehouseAvatar({ active }) {
 }
 
 export default function WarehousesList() {
-  const { hasRole } = useAuth()
-  const canEdit = hasRole('ADMIN') || hasRole('MANAGER')
-  const canDeactivate = hasRole('ADMIN')
+  const { can } = useAuth()
+  const canEdit = can('CATALOG_MANAGE')
+  const canDeactivate = can('CATALOG_MANAGE')
   const { showToast } = useToast()
 
   const { lookup: productLookup, truncated: productsTruncated } = useProductLookup()

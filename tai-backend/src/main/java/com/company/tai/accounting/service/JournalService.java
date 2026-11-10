@@ -167,6 +167,65 @@ public class JournalService {
         return debitNormal ? totalDebit.subtract(totalCredit) : totalCredit.subtract(totalDebit);
     }
 
+    // Only entries nothing else depends on can be reversed here. Automatic entries mirror a
+    // document (a sale, a receipt, a stock movement, a return) whose stock, customer balance or
+    // invoice would be left disagreeing with the ledger — those are corrected through the document.
+    private static final java.util.Set<JournalSourceType> REVERSIBLE = java.util.EnumSet.of(JournalSourceType.MANUAL, JournalSourceType.EXPENSE);
+
+    @Transactional
+    public JournalEntryDto reverse(Long id, ReverseJournalEntryRequest request) {
+        // Locked so two people can't reverse the same entry at once (the UNIQUE constraint would
+        // also stop it, but as a 500 rather than a clear message).
+        JournalEntry original = journalEntryRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Journal entry not found with id: " + id));
+
+        if (!REVERSIBLE.contains(original.getSourceType())) {
+            throw new BusinessRuleException(notReversibleReason(original));
+        }
+        journalEntryRepository.findByReversesEntryId(id).ifPresent(existing -> {
+            throw new BusinessRuleException("Journal entry #" + id + " was already reversed by entry #" + existing.getId());
+        });
+
+        LocalDate date = request.reversalDate() != null ? request.reversalDate() : LocalDate.now();
+        if (date.isBefore(original.getEntryDate())) {
+            throw new BusinessRuleException("A reversal can't be dated before the entry it reverses (" + original.getEntryDate() + ")");
+        }
+        if (date.isAfter(LocalDate.now())) {
+            throw new BusinessRuleException("Reversal date " + date + " cannot be in the future");
+        }
+        journalEntryRepository.findLatestClosingDate().ifPresent(closedThrough -> {
+            if (!date.isAfter(closedThrough)) {
+                throw new BusinessRuleException("The books are closed through " + closedThrough + " — date the reversal after that");
+            }
+        });
+
+        List<JournalEntryLine> lines = original.getLines().stream()
+                .map(l -> JournalEntryLine.builder()
+                        .account(l.getAccount())
+                        .debitAmount(l.getCreditAmount())
+                        .creditAmount(l.getDebitAmount())
+                        .build())
+                .toList();
+        JournalEntry reversal = persistBalanced(date,
+                "Reversal of #" + original.getId() + " (" + original.getDescription() + "): " + request.reason().trim(),
+                "Reversal of JE #" + original.getId(), JournalSourceType.REVERSAL, original.getId(), new ArrayList<>(lines),
+                original);
+        return toDto(reversal);
+    }
+
+    private String notReversibleReason(JournalEntry entry) {
+        return switch (entry.getSourceType()) {
+            case SALE -> "This entry was posted by a sale — reverse the sale itself (or record a return) instead";
+            case PURCHASE -> "This entry was posted by a goods receipt — record a return to the supplier instead";
+            case PAYMENT -> "This entry was posted by a recorded payment — it can't be reversed from the journal";
+            case ADJUSTMENT -> "This entry was posted by a stock adjustment — record a correcting stock adjustment instead";
+            case SALES_RETURN, PURCHASE_RETURN -> "This entry was posted by a return and can't be reversed from the journal";
+            case CLOSING -> "Period-closing entries can't be reversed";
+            case REVERSAL -> "This entry is itself a reversal — post a new manual entry if the original was right after all";
+            default -> "Only manual entries and cash expenses can be reversed from the journal";
+        };
+    }
+
     // Debit Cash/AR for the sale total, credit Sales Revenue; separately debit COGS and credit
     // Inventory for the cost basis of goods sold — all four lines in ONE journal entry, so the
     // balanced-entry check naturally covers both halves of the transaction together. Called from
@@ -395,6 +454,12 @@ public class JournalService {
     @Transactional
     JournalEntry persistBalanced(LocalDate entryDate, String description, String reference,
                                   JournalSourceType sourceType, Long sourceId, List<JournalEntryLine> lines) {
+        return persistBalanced(entryDate, description, reference, sourceType, sourceId, lines, null);
+    }
+
+    private JournalEntry persistBalanced(LocalDate entryDate, String description, String reference,
+                                         JournalSourceType sourceType, Long sourceId, List<JournalEntryLine> lines,
+                                         JournalEntry reverses) {
         BigDecimal totalDebit = lines.stream().map(JournalEntryLine::getDebitAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalCredit = lines.stream().map(JournalEntryLine::getCreditAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (totalDebit.compareTo(totalCredit) != 0) {
@@ -409,6 +474,7 @@ public class JournalService {
                 .reference(reference)
                 .sourceType(sourceType)
                 .sourceId(sourceId)
+                .reversesEntry(reverses)
                 .createdBy(currentUser())
                 .build();
         for (JournalEntryLine line : lines) {
@@ -431,6 +497,7 @@ public class JournalService {
     }
 
     private JournalEntryDto toDto(JournalEntry entry) {
+        Long reversedById = journalEntryRepository.findByReversesEntryId(entry.getId()).map(JournalEntry::getId).orElse(null);
         List<JournalEntryLineDto> lineDtos = entry.getLines().stream()
                 .map(l -> new JournalEntryLineDto(
                         l.getId(), l.getAccount().getId(), l.getAccount().getCode(), l.getAccount().getName(),
@@ -444,7 +511,10 @@ public class JournalService {
                 entry.getId(), entry.getEntryDate(), entry.getDescription(), entry.getReference(),
                 entry.getSourceType(), entry.getSourceId(), lineDtos, totalDebit, totalCredit,
                 entry.getCreatedBy() != null ? entry.getCreatedBy().getFullName() : null,
-                entry.getCreatedAt()
+                entry.getCreatedAt(),
+                entry.getReversesEntry() != null ? entry.getReversesEntry().getId() : null,
+                reversedById,
+                REVERSIBLE.contains(entry.getSourceType()) && reversedById == null
         );
     }
 }

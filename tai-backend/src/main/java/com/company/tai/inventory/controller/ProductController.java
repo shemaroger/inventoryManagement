@@ -24,6 +24,7 @@ public class ProductController {
     private final ProductService productService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<Page<ProductDto>> search(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Long categoryId,
@@ -36,36 +37,38 @@ public class ProductController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<ProductDto> getById(@PathVariable Long id) {
         return ApiResponse.ok(productService.getById(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PRODUCT_CREATE')")
     public ApiResponse<ProductDto> create(@Valid @RequestBody ProductRequest request) {
         return ApiResponse.ok("Product created", productService.create(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PRODUCT_UPDATE')")
     public ApiResponse<ProductDto> update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
         return ApiResponse.ok("Product updated", productService.update(id, request));
     }
 
     @PatchMapping("/{id}/deactivate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('PRODUCT_DELETE')")
     public ApiResponse<Void> deactivate(@PathVariable Long id) {
         productService.deactivate(id);
         return ApiResponse.ok("Product deactivated", null);
     }
 
     @PostMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PRODUCT_UPDATE')")
     public ApiResponse<ProductDto> uploadImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
         return ApiResponse.ok("Product image uploaded", productService.storeImage(id, file));
     }
 
     @GetMapping("/{id}/image")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ResponseEntity<Resource> getImage(@PathVariable Long id) {
         Resource image = productService.loadImage(id);
         String contentType = productService.imageContentType(id);

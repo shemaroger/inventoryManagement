@@ -23,9 +23,9 @@ const emptyForm = {
 }
 
 export default function CompanyProfilePage() {
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
   const { showToast } = useToast()
-  const canEdit = hasRole('ADMIN')
+  const canEdit = can('SETTINGS_MANAGE')
 
   const [form, setForm] = useState(emptyForm)
   const [errors, setErrors] = useState({})

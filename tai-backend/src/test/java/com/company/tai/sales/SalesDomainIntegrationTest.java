@@ -75,6 +75,7 @@ class SalesDomainIntegrationTest {
     private static Long saleId;          // CASH quotation -> completed
     private static Long creditSaleId;    // CREDIT sale used for payments
     private static Long cleanupSaleId2;  // insufficient-stock sale, cancelled
+    private static Long partialSaleId;   // CREDIT sale with a partial payment, edited before completion
     private static String cashInvoiceNumber;
 
     @AfterAll
@@ -84,6 +85,10 @@ class SalesDomainIntegrationTest {
         if (saleId != null) saleRepository.findById(saleId).ifPresent(saleRepository::delete);
         if (creditSaleId != null) saleRepository.findById(creditSaleId).ifPresent(saleRepository::delete);
         if (cleanupSaleId2 != null) saleRepository.findById(cleanupSaleId2).ifPresent(saleRepository::delete);
+        if (partialSaleId != null) {
+            salePaymentRepository.findBySaleIdOrderByPaymentDateDesc(partialSaleId).forEach(salePaymentRepository::delete);
+            saleRepository.findById(partialSaleId).ifPresent(saleRepository::delete);
+        }
         if (customerId != null) customerRepository.findById(customerId).ifPresent(customerRepository::delete);
         // The admin account is left in place: completing sales above posted stock_adjustments
         // rows (performed_by = this user) via StockService, and those rows are inventory-domain
@@ -342,8 +347,11 @@ class SalesDomainIntegrationTest {
                 "A quotation must not have an invoice number");
         long quotationId = data.at("/id").asLong();
 
+        // A quotation prints as a quotation: no invoice number, nothing paid, the whole total due.
         mockMvc.perform(get("/api/sales/" + quotationId + "/invoice").header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.invoiceNumber").doesNotExist())
+                .andExpect(jsonPath("$.data.amountPaid").value(0));
 
         saleRepository.deleteById(quotationId);
     }
@@ -360,7 +368,13 @@ class SalesDomainIntegrationTest {
         cashInvoiceNumber = sale.at("/invoiceNumber").asText();
         BigDecimal total = new BigDecimal(sale.at("/totalAmount").asText());
 
-        String invoiceResponse = mockMvc.perform(get("/api/sales/" + saleId + "/invoice").header("Authorization", "Bearer " + staffToken))
+        // STAFF (what self-registration hands out) must not see sales or invoices at all.
+        mockMvc.perform(get("/api/sales/" + saleId + "/invoice").header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/sales").header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isForbidden());
+
+        String invoiceResponse = mockMvc.perform(get("/api/sales/" + saleId + "/invoice").header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.invoiceNumber").value(cashInvoiceNumber))
                 .andExpect(jsonPath("$.data.sale.id").value(saleId))
@@ -590,6 +604,79 @@ class SalesDomainIntegrationTest {
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/sales/" + saleId + "/invoice"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ---------- Editing quotations and partial payment ----------
+
+    // 1 x 1000 + 18% VAT = 1180; 500 paid now leaves 680 on account.
+    private static String partialJson(Number qty, String deposit, String paymentType) {
+        return "{\"customerId\":" + customerId + ",\"warehouseId\":" + warehouseId + ",\"paymentType\":\"" + paymentType + "\""
+                + (deposit != null ? ",\"depositAmount\":" + deposit + ",\"depositMethod\":\"MOBILE_MONEY\"" : "")
+                + ",\"lines\":[{\"productId\":" + productId + ",\"quantity\":" + qty + ",\"unitPrice\":1000}]}";
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(70)
+    void partialPayment_rules() throws Exception {
+        // Only on credit terms, and less than the total.
+        mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(partialJson(1, "500", "CASH")))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(partialJson(1, "1180", "CREDIT")))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(71)
+    void quotation_canBeEdited_thenCompletedWithPartialPayment() throws Exception {
+        String created = mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(partialJson(2, null, "CASH")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        partialSaleId = objectMapper.readTree(created).at("/data/id").asLong();
+
+        // Edit: one unit instead of two, switched to credit with 500 paid now.
+        mockMvc.perform(put("/api/sales/" + partialSaleId).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(partialJson(1, "500", "CREDIT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("QUOTATION"))
+                .andExpect(jsonPath("$.data.lines.length()").value(1))
+                .andExpect(jsonPath("$.data.lines[0].quantity").value(1))
+                .andExpect(jsonPath("$.data.totalAmount").value(1180.0))
+                .andExpect(jsonPath("$.data.depositAmount").value(500.0))
+                .andExpect(jsonPath("$.data.depositMethod").value("MOBILE_MONEY"));
+
+        BigDecimal balanceBefore = customerRepository.findById(customerId).orElseThrow().getCurrentBalance();
+        mockMvc.perform(patch("/api/sales/" + partialSaleId + "/confirm").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/sales/" + partialSaleId + "/complete").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // The 500 is recorded as a payment; only 680 goes on the customer's account.
+        mockMvc.perform(get("/api/sales/" + partialSaleId + "/payments").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].amount").value(500.0))
+                .andExpect(jsonPath("$.data[0].paymentMethod").value("MOBILE_MONEY"));
+        BigDecimal balanceAfter = customerRepository.findById(customerId).orElseThrow().getCurrentBalance();
+        assertEquals(0, new BigDecimal("680").compareTo(balanceAfter.subtract(balanceBefore)));
+        mockMvc.perform(get("/api/sales/" + partialSaleId + "/invoice").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.amountPaid").value(500.0))
+                .andExpect(jsonPath("$.data.balanceDue").value(680.0));
+
+        // Once completed it can no longer be edited.
+        mockMvc.perform(put("/api/sales/" + partialSaleId).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(partialJson(1, null, "CASH")))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(72)
+    void edit_requiresSaleCreate() throws Exception {
+        mockMvc.perform(put("/api/sales/" + partialSaleId).header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(partialJson(1, null, "CASH")))
+                .andExpect(status().isForbidden());
     }
 
     private static String saleJson(Long custId, Long whId, String paymentType, Long prodId, Number qty) {

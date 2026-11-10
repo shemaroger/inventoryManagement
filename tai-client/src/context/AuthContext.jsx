@@ -1,20 +1,26 @@
 import { createContext, useContext, useState, useCallback } from 'react'
 import axiosClient from '../api/axiosClient'
+import { getStoredUser, saveSession, clearSession } from '../api/session'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
-    const stored = localStorage.getItem('tai_user')
-    return stored ? JSON.parse(stored) : null
+    const parsed = getStoredUser()
+    // Sessions saved before permissions existed can't be authorized on the client — make the
+    // user sign in once more rather than showing them a menu that doesn't match what they can do.
+    if (parsed && !Array.isArray(parsed.permissions)) {
+      clearSession()
+      return null
+    }
+    return parsed
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
 
-  const applySession = useCallback((data) => {
+  const applySession = useCallback((data, remember) => {
     const { accessToken, ...userData } = data
-    localStorage.setItem('tai_token', accessToken)
-    localStorage.setItem('tai_user', JSON.stringify(userData))
+    saveSession(accessToken, userData, remember)
     setUser(userData)
   }, [])
 
@@ -35,12 +41,12 @@ export function AuthProvider({ children }) {
   }, [])
 
   // Step 2: exchanges the emailed code for a real session.
-  const verifyOtp = useCallback(async (challengeToken, code) => {
+  const verifyOtp = useCallback(async (challengeToken, code, remember = true) => {
     setLoading(true)
     setError(null)
     try {
       const res = await axiosClient.post('/auth/verify-otp', { challengeToken, code })
-      applySession(res.data.data)
+      applySession(res.data.data, remember)
       return true
     } catch (err) {
       setError(err.response?.data?.message || 'Verification failed')
@@ -65,8 +71,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(() => {
-    localStorage.removeItem('tai_token')
-    localStorage.removeItem('tai_user')
+    clearSession()
     setUser(null)
   }, [])
 
@@ -75,9 +80,16 @@ export function AuthProvider({ children }) {
     [user]
   )
 
+  // Permission checks mirror the backend's @PreAuthorize codes. `can` accepts one code or several
+  // (any of them is enough) — the UI only uses this to hide what the server would refuse anyway.
+  const can = useCallback(
+    (...codes) => codes.flat().some((code) => user?.permissions?.includes(code)),
+    [user]
+  )
+
   return (
     <AuthContext.Provider
-      value={{ user, loading, error, login, verifyOtp, resendOtp, logout, hasRole }}
+      value={{ user, loading, error, login, verifyOtp, resendOtp, logout, hasRole, can }}
     >
       {children}
     </AuthContext.Provider>

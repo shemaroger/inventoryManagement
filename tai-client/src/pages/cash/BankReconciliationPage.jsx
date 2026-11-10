@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Circle, Landmark, AlertTriangle } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
@@ -11,6 +12,8 @@ import { ErrorState, EmptyState } from '../../components/ui/ListStates'
 // against the physical bank/cash statement and comparing the reconciled total to what the
 // statement says the balance should be.
 export default function BankReconciliationPage() {
+  const { can } = useAuth()
+  const canReconcile = can('CASH_MANAGE')
   const { showToast } = useToast()
 
   const [accounts, setAccounts] = useState([])
@@ -149,7 +152,7 @@ export default function BankReconciliationPage() {
                       <button
                         type="button"
                         onClick={() => toggleReconciled(l)}
-                        disabled={togglingId === l.lineId}
+                        disabled={!canReconcile || togglingId === l.lineId}
                         aria-label={l.reconciled ? 'Mark unreconciled' : 'Mark reconciled'}
                         className="text-navy-400 hover:text-orange-600 disabled:opacity-50"
                       >

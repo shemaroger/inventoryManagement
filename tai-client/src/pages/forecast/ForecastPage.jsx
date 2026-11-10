@@ -7,6 +7,7 @@ import SearchableSelect from '../../components/ui/SearchableSelect'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import { EmptyState } from '../../components/ui/ListStates'
+import Tabs from '../../components/ui/Tabs'
 
 const HORIZONS = [
   { key: 'week', label: 'Next Week', icon: CalendarClock },
@@ -108,24 +109,7 @@ export default function ForecastPage() {
         <p className="text-navy-400">Predict how much stock you'll need — grounded in your actual history, not a guess.</p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-navy-100">
-        {HORIZONS.map((h) => {
-          const Icon = h.icon
-          return (
-            <button
-              key={h.key}
-              onClick={() => setHorizon(h.key)}
-              className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors duration-150 ${
-                horizon === h.key
-                  ? 'border-orange-500 text-orange-600'
-                  : 'border-transparent text-navy-400 hover:text-navy-600'
-              }`}
-            >
-              <Icon size={16} /> {h.label}
-            </button>
-          )
-        })}
-      </div>
+      <Tabs tabs={HORIZONS} value={horizon} onChange={setHorizon} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <SearchableSelect

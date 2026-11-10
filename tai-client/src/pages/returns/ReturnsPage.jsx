@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Undo2, UserSquare2, Truck } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
+import { useAuth } from '../../context/AuthContext'
 import Badge from '../../components/ui/Badge'
 import { SkeletonRows } from '../../components/ui/Skeleton'
 import { ErrorState, EmptyState } from '../../components/ui/ListStates'
@@ -9,12 +10,14 @@ import { TablePagination } from '../../components/ui/Table'
 import TableSearchInput from '../../components/ui/TableSearchInput'
 import useDebouncedValue from '../../hooks/useDebouncedValue'
 import { settlementLabel } from './returnLabels'
+import Tabs from '../../components/ui/Tabs'
 
 // Returns are recorded from the sale / purchase order they belong to; this page is the
 // register of all of them, and each row links back to its source document.
 const TABS = [
   {
     key: 'customer',
+    perm: 'SALE_VIEW',
     label: 'Customer returns',
     icon: UserSquare2,
     endpoint: '/sales-returns',
@@ -28,6 +31,7 @@ const TABS = [
   },
   {
     key: 'supplier',
+    perm: 'PURCHASE_VIEW',
     label: 'Supplier returns',
     icon: Truck,
     endpoint: '/purchase-returns',
@@ -43,8 +47,10 @@ const TABS = [
 
 export default function ReturnsPage() {
   const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState('customer')
-  const tab = TABS.find((t) => t.key === activeTab)
+  const { can } = useAuth()
+  const tabs = TABS.filter((t) => can(t.perm))
+  const [activeTab, setActiveTab] = useState(() => tabs[0]?.key ?? 'customer')
+  const tab = tabs.find((t) => t.key === activeTab) ?? TABS[0]
 
   const [rows, setRows] = useState([])
   const [totalElements, setTotalElements] = useState(0)
@@ -90,25 +96,14 @@ export default function ReturnsPage() {
         <p className="text-navy-400">Goods customers brought back (credit notes) and goods sent back to suppliers (debit notes).</p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-navy-100">
-        {TABS.map((t) => {
-          const Icon = t.icon
-          return (
-            <button
-              key={t.key}
-              onClick={() => {
-                setActiveTab(t.key)
-                setSearchInput('')
-              }}
-              className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors duration-150 ${
-                activeTab === t.key ? 'border-orange-500 text-orange-600' : 'border-transparent text-navy-400 hover:text-navy-600'
-              }`}
-            >
-              <Icon size={16} /> {t.label}
-            </button>
-          )
-        })}
-      </div>
+      <Tabs
+        tabs={tabs}
+        value={activeTab}
+        onChange={(key) => {
+          setActiveTab(key)
+          setSearchInput('')
+        }}
+      />
 
       <TableSearchInput value={searchInput} onChange={setSearchInput} placeholder={tab.placeholder} className="sm:w-96" />
 

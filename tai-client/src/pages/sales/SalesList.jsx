@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, ShoppingCart } from 'lucide-react'
+import { Plus, ShoppingCart, Eye, Pencil, Printer, FileText, Ban, History } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
@@ -11,14 +11,23 @@ import { ErrorState, EmptyState } from '../../components/ui/ListStates'
 import { TablePagination } from '../../components/ui/Table'
 import TableSearchInput from '../../components/ui/TableSearchInput'
 import useDebouncedValue from '../../hooks/useDebouncedValue'
-import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT } from './statusBadge'
+import RowActionsMenu from '../../components/ui/RowActionsMenu'
+import { useToast } from '../../components/ui/ToastProvider'
+import { downloadInvoicePdf } from './invoicePdf'
+import { saleDraftKey, readDraft, writeDraft } from './saleDraft'
+import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT, PAYMENT_TYPE_LABEL, paymentKind, isEditable } from './statusBadge'
 
 const STATUS_OPTIONS = ['QUOTATION', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'REVERSED']
 
 export default function SalesList() {
-  const { hasRole } = useAuth()
-  const canCreate = hasRole('ADMIN') || hasRole('MANAGER')
+  const { can, user } = useAuth()
+  const canCreate = can('SALE_CREATE')
+  // A quotation that was started but never created, saved by the sale form as you typed.
+  const draftKey = saleDraftKey(user?.userId, null)
+  const [draft, setDraft] = useState(() => (canCreate ? readDraft(draftKey) : null))
   const navigate = useNavigate()
+  const { showToast } = useToast()
+  const [reloadKey, setReloadKey] = useState(0)
 
   const [sales, setSales] = useState([])
   const [totalElements, setTotalElements] = useState(0)
@@ -71,7 +80,42 @@ export default function SalesList() {
     return () => {
       cancelled = true
     }
-  }, [customerFilter, statusFilter, debouncedSearch, page])
+  }, [customerFilter, statusFilter, debouncedSearch, page, reloadKey])
+
+  async function printOrDownload(sale, action) {
+    try {
+      await downloadInvoicePdf(sale.id, action)
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to generate the document', { type: 'error' })
+    }
+  }
+
+  async function cancelSale(sale) {
+    if (!window.confirm(`Cancel sale #${sale.id} for ${sale.customerName}?`)) return
+    try {
+      await axiosClient.patch(`/sales/${sale.id}/cancel`)
+      showToast(`Sale #${sale.id} cancelled`, { type: 'success' })
+      setReloadKey((k) => k + 1)
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to cancel', { type: 'error' })
+    }
+  }
+
+  function rowActions(sale) {
+    const editable = canCreate && isEditable(sale)
+    const docName = sale.invoiceNumber ? 'invoice' : 'quotation'
+    return [
+      { label: 'View', icon: <Eye size={14} />, onClick: () => navigate(`/sales/${sale.id}`) },
+      ...(editable ? [{ label: 'Edit', icon: <Pencil size={14} />, onClick: () => navigate(`/sales/${sale.id}/edit`) }] : []),
+      ...(sale.status !== 'CANCELLED'
+        ? [
+            { label: `Print ${docName}`, icon: <Printer size={14} />, onClick: () => printOrDownload(sale, 'print') },
+            { label: 'Download PDF', icon: <FileText size={14} />, onClick: () => printOrDownload(sale, 'download') },
+          ]
+        : []),
+      ...(editable ? [{ label: 'Cancel sale', icon: <Ban size={14} />, danger: true, onClick: () => cancelSale(sale) }] : []),
+    ]
+  }
 
   return (
     <div className="space-y-6">
@@ -86,6 +130,29 @@ export default function SalesList() {
           </Button>
         )}
       </div>
+
+      {draft && (
+        <div className="animate-tai-fade-in flex flex-col gap-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-center gap-2">
+            <History size={16} className="shrink-0" />
+            <span>
+              You have an unfinished quotation
+              {draft.savedAt ? ` — last changed ${new Date(draft.savedAt).toLocaleString()}` : ''}.
+            </span>
+          </p>
+          <div className="flex gap-2">
+            <Button variant="ghost" className="px-3 py-1.5 text-xs text-orange-700 hover:bg-orange-100" onClick={() => {
+              writeDraft(draftKey, null)
+              setDraft(null)
+            }}>
+              Discard
+            </Button>
+            <Button className="px-3 py-1.5 text-xs" onClick={() => navigate('/sales/new')}>
+              Continue
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <TableSearchInput value={searchInput} onChange={setSearchInput} placeholder="Search by sale #, invoice # or customer…" className="sm:w-72" />
@@ -118,10 +185,11 @@ export default function SalesList() {
                 <th className="px-4 py-3 font-medium">Payment</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium text-right">Total (incl. VAT)</th>
+                <th className="w-12 px-2 py-3"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             {loading ? (
-              <SkeletonRows rows={6} columns={8} />
+              <SkeletonRows rows={6} columns={9} />
             ) : (
               !error &&
               sales.length > 0 && (
@@ -138,13 +206,16 @@ export default function SalesList() {
                       <td className="px-4 py-3 text-navy-600">{s.warehouseName}</td>
                       <td className="px-4 py-3 text-navy-600">{s.saleDate}</td>
                       <td className="px-4 py-3">
-                        <Badge variant={PAYMENT_TYPE_VARIANT[s.paymentType]}>{s.paymentType}</Badge>
+                        <Badge variant={PAYMENT_TYPE_VARIANT[paymentKind(s)]}>{PAYMENT_TYPE_LABEL[paymentKind(s)]}</Badge>
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant={SALE_STATUS_VARIANT[s.status]}>{SALE_STATUS_LABEL[s.status]}</Badge>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums font-medium text-navy-800">
                         {Number(s.totalAmount).toFixed(2)}
+                      </td>
+                      <td className="px-2 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        <RowActionsMenu label={`Actions for sale #${s.id}`} items={rowActions(s)} />
                       </td>
                     </tr>
                   ))}

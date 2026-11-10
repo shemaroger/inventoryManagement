@@ -1,0 +1,17 @@
+FROM maven:3.9-eclipse-temurin-17 AS builder
+WORKDIR /app
+COPY pom.xml .
+RUN mvn dependency:go-offline -B
+COPY src ./src
+RUN mvn clean package -DskipTests -B
+
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+RUN addgroup -S tai && adduser -S tai -G tai \
+    && mkdir -p /app/uploads/products \
+    && chown -R tai:tai /app
+COPY --from=builder /app/target/*.jar app.jar
+RUN chown tai:tai app.jar
+USER tai
+EXPOSE 8080
+ENTRYPOINT ["java", "-Xms256m", "-Xmx768m", "-jar", "app.jar"]

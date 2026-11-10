@@ -25,6 +25,7 @@ public class SaleController {
     private final InvoiceService invoiceService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('SALE_VIEW')")
     public ApiResponse<Page<SaleDto>> search(
             @RequestParam(required = false) Long customerId,
             @RequestParam(required = false) SaleStatus status,
@@ -37,35 +38,43 @@ public class SaleController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('SALE_VIEW')")
     public ApiResponse<SaleDto> getById(@PathVariable Long id) {
         return ApiResponse.ok(saleService.getById(id));
     }
 
     @GetMapping("/{id}/invoice")
+    @PreAuthorize("hasAuthority('SALE_VIEW')")
     public ApiResponse<InvoiceDto> getInvoice(@PathVariable Long id) {
         return ApiResponse.ok(invoiceService.getForSale(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('SALE_CREATE')")
     public ApiResponse<SaleDto> create(@Valid @RequestBody CreateSaleRequest request) {
         return ApiResponse.ok("Quotation created", saleService.create(request));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('SALE_CREATE')")
+    public ApiResponse<SaleDto> update(@PathVariable Long id, @Valid @RequestBody CreateSaleRequest request) {
+        return ApiResponse.ok("Sale updated", saleService.update(id, request));
+    }
+
     @PatchMapping("/{id}/confirm")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('SALE_CREATE')")
     public ApiResponse<ConfirmSaleResult> confirm(@PathVariable Long id) {
         return ApiResponse.ok("Sale confirmed", saleService.confirm(id));
     }
 
     @PatchMapping("/{id}/complete")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('SALE_CREATE')")
     public ApiResponse<SaleDto> complete(@PathVariable Long id, @RequestParam(defaultValue = "false") boolean override) {
         return ApiResponse.ok("Sale completed", saleService.complete(id, override));
     }
 
     @PatchMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('SALE_CREATE')")
     public ApiResponse<SaleDto> cancel(@PathVariable Long id) {
         return ApiResponse.ok("Sale cancelled", saleService.cancel(id));
     }

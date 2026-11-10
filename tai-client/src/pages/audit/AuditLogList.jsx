@@ -36,9 +36,9 @@ const SORT_COLUMNS = [
 ]
 
 export default function AuditLogList() {
-  const { hasRole } = useAuth()
+  const { can } = useAuth()
   const navigate = useNavigate()
-  const isAdmin = hasRole('ADMIN')
+  const isAdmin = can('AUDIT_VIEW')
 
   const [entries, setEntries] = useState([])
   const [totalPages, setTotalPages] = useState(0)

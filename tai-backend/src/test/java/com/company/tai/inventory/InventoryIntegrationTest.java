@@ -142,6 +142,10 @@ class InventoryIntegrationTest {
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"Inv Staff\",\"email\":\"" + STAFF_EMAIL + "\",\"password\":\"Passw0rd1\"}"))
                 .andExpect(status().isOk());
+        // Stock adjustments and transfers are storekeeper work; plain STAFF is view-only.
+        User staff = userRepository.findByEmail(STAFF_EMAIL).orElseThrow();
+        staff.setRoles(new HashSet<>(Set.of(roleRepository.findByName("STOREKEEPER").orElseThrow())));
+        userRepository.save(staff);
         staffToken = login(STAFF_EMAIL, "Passw0rd1");
     }
 

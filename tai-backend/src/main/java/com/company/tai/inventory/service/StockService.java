@@ -9,10 +9,12 @@ import com.company.tai.inventory.dto.StockItemDto;
 import com.company.tai.inventory.dto.StockTransferRequest;
 import com.company.tai.inventory.dto.StockTransferResult;
 import com.company.tai.inventory.entity.*;
+import com.company.tai.inventory.event.StockLevelChangedEvent;
 import com.company.tai.inventory.repository.*;
 import com.company.tai.user.entity.User;
 import com.company.tai.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -36,6 +38,7 @@ public class StockService {
     private final WarehouseRepository warehouseRepository;
     private final UserRepository userRepository;
     private final JournalService journalService;
+    private final ApplicationEventPublisher events;
 
     public List<StockItemDto> getStockForWarehouse(Long warehouseId) {
         return stockItemRepository.findByWarehouseId(warehouseId).stream().map(this::toDto).toList();
@@ -107,7 +110,7 @@ public class StockService {
     // both going through this same insufficient-stock check and audit-record write,
     // inside one @Transactional method so both sides commit or neither does).
     private AdjustmentResult recordAdjustment(Product product, Warehouse warehouse, AdjustmentType type, BigDecimal quantity, String reason) {
-        StockItem stockItem = stockItemRepository.findByProductIdAndWarehouseId(product.getId(), warehouse.getId())
+        StockItem stockItem = stockItemRepository.findForUpdate(product.getId(), warehouse.getId())
                 .orElseGet(() -> StockItem.builder()
                         .product(product)
                         .warehouse(warehouse)
@@ -124,8 +127,12 @@ public class StockService {
                             + " in warehouse " + warehouse.getName());
         }
 
+        BigDecimal previousQuantity = stockItem.getQuantity();
         stockItem.setQuantity(newQuantity);
         stockItemRepository.save(stockItem);
+        // Reorder automation picks this up after commit (see ReorderAutomation).
+        events.publishEvent(new StockLevelChangedEvent(
+                product.getId(), warehouse.getId(), previousQuantity, newQuantity, product.getReorderLevel()));
 
         StockAdjustment adjustment = StockAdjustment.builder()
                 .product(product)

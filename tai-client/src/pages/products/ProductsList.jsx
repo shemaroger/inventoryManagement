@@ -51,9 +51,10 @@ const STOCK_DOT_CLASS = {
 }
 
 export default function ProductsList() {
-  const { hasRole } = useAuth()
-  const canEdit = hasRole('ADMIN') || hasRole('MANAGER')
-  const canDeactivate = hasRole('ADMIN')
+  const { can } = useAuth()
+  const canCreate = can('PRODUCT_CREATE')
+  const canEdit = can('PRODUCT_UPDATE')
+  const canDeactivate = can('PRODUCT_DELETE')
   const { showToast } = useToast()
 
   const [products, setProducts] = useState([])
@@ -210,7 +211,7 @@ export default function ProductsList() {
           <h2 className="text-2xl font-bold text-navy-800">Products</h2>
           <p className="text-navy-400">Browse and manage the product catalog.</p>
         </div>
-        {canEdit && (
+        {canCreate && (
           <Button onClick={openCreateModal} className="w-full sm:w-auto">
             <Plus size={16} /> Add Product
           </Button>
@@ -346,7 +347,7 @@ export default function ProductsList() {
                 icon={Package}
                 title="No products yet"
                 description="Add your first product to start building the catalog."
-                action={canEdit && <Button onClick={openCreateModal}><Plus size={16} /> Add Product</Button>}
+                action={canCreate && <Button onClick={openCreateModal}><Plus size={16} /> Add Product</Button>}
               />
             )
           )}

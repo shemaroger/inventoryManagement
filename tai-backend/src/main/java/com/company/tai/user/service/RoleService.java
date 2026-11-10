@@ -9,6 +9,7 @@ import com.company.tai.user.entity.Permission;
 import com.company.tai.user.entity.Role;
 import com.company.tai.user.repository.PermissionRepository;
 import com.company.tai.user.repository.RoleRepository;
+import com.company.tai.security.SystemAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,7 +54,7 @@ public class RoleService {
                 throw new BusinessRuleException("Role already exists: " + request.name());
             });
         }
-        if (Set.of("ADMIN", "MANAGER", "STAFF").contains(role.getName()) && !role.getName().equals(request.name())) {
+        if (SystemAccess.SYSTEM_ROLES.contains(role.getName()) && !role.getName().equals(request.name())) {
             throw new BusinessRuleException("Cannot rename a seeded system role: " + role.getName());
         }
         role.setName(request.name());
@@ -64,6 +65,9 @@ public class RoleService {
     @Transactional
     public RoleDto assignPermissions(Long id, AssignPermissionsRequest request) {
         Role role = findOrThrow(id);
+        if (SystemAccess.ADMIN_ROLE.equals(role.getName())) {
+            throw new BusinessRuleException("The ADMIN role always has every permission and can't be changed");
+        }
         Set<Permission> permissions = new HashSet<>();
         for (String code : request.permissionCodes()) {
             permissions.add(permissionRepository.findByCode(code)
@@ -76,7 +80,7 @@ public class RoleService {
     @Transactional
     public void deleteRole(Long id) {
         Role role = findOrThrow(id);
-        if (Set.of("ADMIN", "MANAGER", "STAFF").contains(role.getName())) {
+        if (SystemAccess.SYSTEM_ROLES.contains(role.getName())) {
             throw new BusinessRuleException("Cannot delete a seeded system role: " + role.getName());
         }
         roleRepository.delete(role);

@@ -2,6 +2,7 @@ package com.company.tai.reports.controller;
 
 import com.company.tai.common.dto.ApiResponse;
 import com.company.tai.reports.dto.*;
+import com.company.tai.reports.service.CashFlowService;
 import com.company.tai.reports.service.OwnerReportService;
 import com.company.tai.reports.service.ReportService;
 import lombok.RequiredArgsConstructor;
@@ -17,11 +18,12 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/reports")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+@PreAuthorize("hasAuthority('FINANCIAL_REPORT_VIEW')")
 public class ReportController {
 
     private final ReportService reportService;
     private final OwnerReportService ownerReportService;
+    private final CashFlowService cashFlowService;
 
     @GetMapping("/owner-summary")
     public ApiResponse<OwnerReportDto> ownerSummary(
@@ -107,6 +109,46 @@ public class ReportController {
         csv.append(",,Net Income,").append(report.netIncome()).append('\n');
 
         return csvResponse(csv.toString(), "profit-loss-" + effectiveStart + "-to-" + effectiveEnd + ".csv");
+    }
+
+    @GetMapping("/cash-flow")
+    public ApiResponse<CashFlowReportDto> cashFlow(
+            @RequestParam(required = false) LocalDate startDate,
+            @RequestParam(required = false) LocalDate endDate) {
+        LocalDate effectiveEnd = endDate != null ? endDate : LocalDate.now();
+        LocalDate effectiveStart = startDate != null ? startDate : effectiveEnd.withDayOfMonth(1);
+        return ApiResponse.ok(cashFlowService.cashFlow(effectiveStart, effectiveEnd));
+    }
+
+    @GetMapping("/cash-flow/export")
+    public ResponseEntity<byte[]> exportCashFlow(
+            @RequestParam(required = false) LocalDate startDate,
+            @RequestParam(required = false) LocalDate endDate) {
+        LocalDate effectiveEnd = endDate != null ? endDate : LocalDate.now();
+        LocalDate effectiveStart = startDate != null ? startDate : effectiveEnd.withDayOfMonth(1);
+        CashFlowReportDto report = cashFlowService.cashFlow(effectiveStart, effectiveEnd);
+
+        StringBuilder csv = new StringBuilder();
+        csv.append("Section,Line,Amount\n");
+        csv.append(",Opening cash balance,").append(report.openingBalance()).append('\n');
+        appendCashFlowSection(csv, "Operating activities", report.operating());
+        appendCashFlowSection(csv, "Investing activities", report.investing());
+        appendCashFlowSection(csv, "Financing activities", report.financing());
+        csv.append(",Net change in cash,").append(report.netChange()).append('\n');
+        csv.append(",Closing cash balance,").append(report.closingBalance()).append('\n');
+
+        return csvResponse(csv.toString(), "cash-flow-" + effectiveStart + "-to-" + effectiveEnd + ".csv");
+    }
+
+    private void appendCashFlowSection(StringBuilder csv, String name, CashFlowReportDto.Section section) {
+        for (CashFlowReportDto.Line line : section.lines()) {
+            csv.append(name).append(',').append(csvField(line.label())).append(',').append(line.amount()).append('\n');
+        }
+        csv.append(name).append(",Net cash from ").append(name.toLowerCase()).append(',').append(section.total()).append('\n');
+    }
+
+    private static String csvField(String value) {
+        return value.contains(",") || value.contains("\"") ? "\"" + value.replace("\"", "\"\"") + "\"" : value;
     }
 
     @GetMapping("/balance-sheet")

@@ -19,12 +19,13 @@ public class SupplierPaymentController {
     private final SupplierPaymentService supplierPaymentService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PURCHASE_VIEW')")
     public ApiResponse<List<SupplierPaymentDto>> list(@PathVariable Long poId) {
         return ApiResponse.ok(supplierPaymentService.listForPurchaseOrder(poId));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('SUPPLIER_PAYMENT_RECORD')")
     public ApiResponse<SupplierPaymentDto> record(@PathVariable Long poId, @Valid @RequestBody SupplierPaymentRequest request) {
         return ApiResponse.ok("Payment recorded", supplierPaymentService.recordForPurchaseOrder(poId, request));
     }

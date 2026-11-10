@@ -124,7 +124,8 @@ class ReturnsIntegrationTest {
     @Order(1)
     void setup() throws Exception {
         adminToken = registerAndLogin(ADMIN_EMAIL, "ADMIN");
-        staffToken = registerAndLogin(STAFF_EMAIL, null);
+        // Processing returned stock is storekeeper work.
+        staffToken = registerAndLogin(STAFF_EMAIL, "STOREKEEPER");
 
         var stockItem = stockItemRepository.findAll().stream()
                 .filter(si -> si.getQuantity().compareTo(BigDecimal.valueOf(50)) > 0)
@@ -231,7 +232,7 @@ class ReturnsIntegrationTest {
 
     @Test
     @Order(20)
-    void salesReturn_restock_byStaff_refundsCashRestocksAndPostsBalancedEntry() throws Exception {
+    void salesReturn_restock_byStorekeeper_refundsCashRestocksAndPostsBalancedEntry() throws Exception {
         BigDecimal stockBefore = stock();
         JsonNode sale = data(getAs("/api/sales/" + cashSaleId, adminToken));
         BigDecimal unitPrice = new BigDecimal(sale.at("/lines/0/unitPrice").asText());

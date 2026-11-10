@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, PackageCheck, Ban, AlertTriangle, CreditCard, FileText, Undo2, RotateCcw } from 'lucide-react'
+import { useParams, useNavigate, Link } from 'react-router-dom'
+import { ArrowLeft, CheckCircle2, PackageCheck, Ban, AlertTriangle, CreditCard, FileText, Undo2, RotateCcw, Pencil, Printer, Wallet } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import { ErrorState } from '../../components/ui/ListStates'
-import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT } from './statusBadge'
+import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT, PAYMENT_TYPE_LABEL, METHOD_LABEL, paymentKind, isEditable } from './statusBadge'
 import SalePaymentModal from './SalePaymentModal'
 import { downloadInvoicePdf } from './invoicePdf'
 import ReverseSaleModal from './ReverseSaleModal'
@@ -18,10 +18,11 @@ import { downloadCreditNotePdf } from '../returns/returnNotePdf'
 
 export default function SaleDetailPage() {
   const { id } = useParams()
-  const { hasRole } = useAuth()
-  const canManage = hasRole('ADMIN') || hasRole('MANAGER')
-  const isAdmin = hasRole('ADMIN')
-  const canReturn = canManage || hasRole('STAFF')
+  const navigate = useNavigate()
+  const { can } = useAuth()
+  const canManage = can('SALE_CREATE')
+  const canOverrideCredit = can('SALE_CREDIT_OVERRIDE')
+  const canReturn = can('RETURN_PROCESS')
   const { showToast } = useToast()
 
   const [sale, setSale] = useState(null)
@@ -92,7 +93,7 @@ export default function SaleDetailPage() {
       showToast('Sale completed', { type: 'success' })
     } catch (err) {
       const message = err.response?.data?.message || 'Failed to complete'
-      if (message.toLowerCase().includes('credit limit') && isAdmin && !override) {
+      if (message.toLowerCase().includes('credit limit') && canOverrideCredit && !override) {
         setCreditBlock(message)
       } else {
         showToast(message, { type: 'error' })
@@ -130,12 +131,12 @@ export default function SaleDetailPage() {
     }
   }
 
-  async function handleDownloadInvoice() {
-    setDownloadingInvoice(true)
+  async function handleDocument(action) {
+    setDownloadingInvoice(action)
     try {
-      await downloadInvoicePdf(id)
+      await downloadInvoicePdf(id, action)
     } catch (err) {
-      showToast(err.response?.data?.message || 'Failed to generate invoice', { type: 'error' })
+      showToast(err.response?.data?.message || 'Failed to generate the document', { type: 'error' })
     } finally {
       setDownloadingInvoice(false)
     }
@@ -194,7 +195,7 @@ export default function SaleDetailPage() {
   const canConfirm = canManage && sale.status === 'QUOTATION'
   const canComplete = canManage && sale.status === 'CONFIRMED'
   const canCancel = canManage && (sale.status === 'QUOTATION' || sale.status === 'CONFIRMED')
-  const canPay = sale.status === 'COMPLETED' && sale.paymentType === 'CREDIT'
+  const canPay = can('PAYMENT_RECORD') && sale.status === 'COMPLETED' && sale.paymentType === 'CREDIT'
   const returnedQty = returnedByLine(returns, 'saleLineId')
   const returnLines = sale.lines.map((l) => ({
     id: l.id,
@@ -204,7 +205,7 @@ export default function SaleDetailPage() {
     unitAmount: Number(l.unitPrice) * (1 - Number(l.discountPercent) / 100),
   }))
   const canReturnNow = canReturn && sale.status === 'COMPLETED' && returnLines.some((l) => l.returnable > 0)
-  const canReverse = canManage && sale.status === 'COMPLETED' && returnLines.some((l) => l.returnable > 0)
+  const canReverse = can('SALE_REVERSE') && sale.status === 'COMPLETED' && returnLines.some((l) => l.returnable > 0)
   const reversal = returns.find((r) => r.reversal)
 
   return (
@@ -220,7 +221,7 @@ export default function SaleDetailPage() {
           <div className="flex items-center gap-3">
             <h2 className="text-2xl font-bold text-navy-800">Sale #{sale.id}</h2>
             <Badge variant={SALE_STATUS_VARIANT[sale.status]}>{SALE_STATUS_LABEL[sale.status]}</Badge>
-            <Badge variant={PAYMENT_TYPE_VARIANT[sale.paymentType]}>{sale.paymentType}</Badge>
+            <Badge variant={PAYMENT_TYPE_VARIANT[paymentKind(sale)]}>{PAYMENT_TYPE_LABEL[paymentKind(sale)]}</Badge>
           </div>
           <p className="text-navy-400">{sale.customerName} · {sale.warehouseName} · {sale.saleDate}</p>
           {sale.invoiceNumber && (
@@ -241,10 +242,20 @@ export default function SaleDetailPage() {
               <PackageCheck size={14} /> Complete
             </Button>
           )}
-          {sale.invoiceNumber && (
-            <Button variant="secondary" onClick={handleDownloadInvoice} loading={downloadingInvoice}>
-              <FileText size={14} /> Download invoice
+          {canManage && isEditable(sale) && (
+            <Button variant="secondary" onClick={() => navigate(`/sales/${sale.id}/edit`)} disabled={actioning}>
+              <Pencil size={14} /> Edit
             </Button>
+          )}
+          {sale.status !== 'CANCELLED' && (
+            <>
+              <Button variant="secondary" onClick={() => handleDocument('print')} loading={downloadingInvoice === 'print'}>
+                <Printer size={14} /> {sale.invoiceNumber ? 'Print invoice' : 'Print quotation'}
+              </Button>
+              <Button variant="ghost" onClick={() => handleDocument('download')} loading={downloadingInvoice === 'download'}>
+                <FileText size={14} /> Download PDF
+              </Button>
+            </>
           )}
           {canReturnNow && (
             <Button variant="secondary" onClick={() => setReturnOpen(true)} disabled={actioning}>
@@ -268,6 +279,18 @@ export default function SaleDetailPage() {
           )}
         </div>
       </div>
+
+      {isEditable(sale) && Number(sale.depositAmount) > 0 && (
+        <div className="flex items-start gap-2 rounded-md border border-navy-200 bg-navy-50 px-4 py-3 text-sm text-navy-700">
+          <Wallet size={14} className="mt-0.5 shrink-0 text-orange-600" />
+          <p>
+            Partial payment: <span className="font-semibold">{Number(sale.depositAmount).toFixed(2)}</span> paid now by{' '}
+            {METHOD_LABEL[sale.depositMethod] || 'cash'}, and{' '}
+            <span className="font-semibold">{(Number(sale.totalAmount) - Number(sale.depositAmount)).toFixed(2)}</span> on the
+            customer's account. It is recorded as received when the sale is completed.
+          </p>
+        </div>
+      )}
 
       {reversal && (
         <div className="flex items-start gap-2 rounded-md border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-700">
@@ -301,7 +324,38 @@ export default function SaleDetailPage() {
       )}
 
       <div className="overflow-hidden rounded-lg border border-navy-100 bg-white shadow-sm">
-        <div className="overflow-x-auto">
+        <ul className="divide-y divide-navy-100 sm:hidden">
+          {sale.lines.map((l) => (
+            <li key={l.id} className="px-4 py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium text-navy-800">{l.productName}</p>
+                  <p className="text-xs text-navy-400">{l.productSku}</p>
+                </div>
+                <p className="shrink-0 tabular-nums font-medium text-navy-800">{Number(l.lineTotal).toFixed(2)}</p>
+              </div>
+              <p className="mt-1 text-xs tabular-nums text-navy-500">
+                {l.quantity} × {Number(l.unitPrice).toFixed(2)}
+                {Number(l.discountPercent) > 0 && ` · ${Number(l.discountPercent)}% off`}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <dl className="space-y-1 border-t border-navy-100 bg-navy-50/60 px-4 py-3 text-sm sm:hidden">
+          <div className="flex justify-between gap-2">
+            <dt className="text-navy-500">Subtotal</dt>
+            <dd className="tabular-nums text-navy-600">{Number(sale.subtotal).toFixed(2)}</dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-navy-500">VAT (18%)</dt>
+            <dd className="tabular-nums text-navy-600">{Number(sale.vatAmount).toFixed(2)}</dd>
+          </div>
+          <div className="flex justify-between gap-2 border-t border-navy-100 pt-2">
+            <dt className="font-medium text-navy-600">Total</dt>
+            <dd className="tabular-nums font-bold text-navy-800">{Number(sale.totalAmount).toFixed(2)}</dd>
+          </div>
+        </dl>
+        <div className="hidden overflow-x-auto sm:block">
         <table className="w-full text-left text-sm">
           <thead className="bg-navy-50 text-navy-500">
             <tr>
@@ -352,7 +406,19 @@ export default function SaleDetailPage() {
           {payments.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-navy-400">No payments recorded yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+            <ul className="divide-y divide-navy-100 sm:hidden">
+              {payments.map((p) => (
+                <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="text-navy-700">{p.paymentDate} · {p.paymentMethod}</p>
+                    {p.notes && <p className="text-xs text-navy-400">{p.notes}</p>}
+                  </div>
+                  <p className="shrink-0 tabular-nums font-medium text-navy-800">{Number(p.amount).toFixed(2)}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-left text-sm">
               <thead className="bg-navy-50 text-navy-500">
                 <tr>
@@ -374,6 +440,7 @@ export default function SaleDetailPage() {
               </tbody>
             </table>
             </div>
+            </>
           )}
         </div>
       )}

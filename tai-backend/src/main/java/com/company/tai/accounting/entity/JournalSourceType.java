@@ -9,5 +9,7 @@ public enum JournalSourceType {
     ADJUSTMENT,
     CLOSING,
     SALES_RETURN,
-    PURCHASE_RETURN
+    PURCHASE_RETURN,
+    // Swaps every line of an earlier MANUAL/EXPENSE entry — see JournalService.reverse().
+    REVERSAL
 }

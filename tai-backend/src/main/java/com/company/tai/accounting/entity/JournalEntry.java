@@ -38,6 +38,11 @@ public class JournalEntry {
     @Builder.Default
     private List<JournalEntryLine> lines = new ArrayList<>();
 
+    // Set on a REVERSAL entry: the entry it cancels.
+    @OneToOne
+    @JoinColumn(name = "reverses_entry_id")
+    private JournalEntry reversesEntry;
+
     @ManyToOne
     @JoinColumn(name = "created_by")
     private User createdBy;

@@ -40,7 +40,7 @@ public class SalePaymentService {
     // how much is still owed, matching the same "just record it" style as SupplierPaymentService.
     @Transactional
     public SalePaymentDto recordForSale(Long saleId, SalePaymentRequest request) {
-        Sale sale = saleRepository.findById(saleId)
+        Sale sale = saleRepository.findByIdForUpdate(saleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Sale not found with id: " + saleId));
 
         if (sale.getStatus() != SaleStatus.COMPLETED) {

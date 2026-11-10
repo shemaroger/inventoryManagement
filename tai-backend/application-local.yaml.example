@@ -6,3 +6,13 @@ spring:
   mail:
     username: your-gmail-address@gmail.com
     password: your-16-character-gmail-app-password
+
+app:
+  # Token-signing key (at least 32 characters). Generate one with: openssl rand -base64 48
+  # Without it the backend uses a random key per start and everyone is logged out on restart.
+  jwt:
+    secret: "replace-with-output-of-openssl-rand-base64-48"
+  # LOCAL DEVELOPMENT ONLY: shows the login code on the login screen and in the server log so
+  # you can sign in without working email. Never enable on a real server.
+  otp:
+    debug-expose-code: true

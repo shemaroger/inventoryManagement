@@ -17,8 +17,8 @@ import { PO_STATUS_VARIANT, PO_STATUS_LABEL } from './statusBadge'
 const STATUS_OPTIONS = ['DRAFT', 'SUBMITTED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED']
 
 export default function PurchaseOrdersList() {
-  const { hasRole } = useAuth()
-  const canCreate = hasRole('ADMIN') || hasRole('MANAGER')
+  const { can } = useAuth()
+  const canCreate = can('PURCHASE_MANAGE')
   const navigate = useNavigate()
   const { showToast } = useToast()
   const [suggesting, setSuggesting] = useState(false)

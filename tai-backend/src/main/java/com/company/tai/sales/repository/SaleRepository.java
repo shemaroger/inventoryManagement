@@ -33,6 +33,10 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
 
     List<Sale> findByCustomerIdOrderBySaleDateAsc(Long customerId);
 
+    Optional<Sale> findTopByStatusOrderBySaleDateDesc(SaleStatus status);
+
+    List<Sale> findBySaleDateBetween(LocalDate startDate, LocalDate endDate);
+
     List<Sale> findByStatusAndSaleDateBetweenOrderBySaleDateAscIdAsc(SaleStatus status, LocalDate startDate, LocalDate endDate);
 
     // Row lock for operations that must not interleave on the same Sale (e.g. two returns

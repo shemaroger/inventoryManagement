@@ -2,6 +2,7 @@ package com.company.tai.dashboard.controller;
 
 import com.company.tai.common.dto.ApiResponse;
 import com.company.tai.dashboard.dto.*;
+import com.company.tai.dashboard.service.DashboardOverviewService;
 import com.company.tai.dashboard.service.DashboardService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -15,6 +16,7 @@ import java.util.List;
 public class DashboardController {
 
     private final DashboardService dashboardService;
+    private final DashboardOverviewService dashboardOverviewService;
 
     @GetMapping("/summary")
     public ApiResponse<DashboardSummaryDto> summary() {
@@ -24,9 +26,19 @@ public class DashboardController {
     // Financial chart — gated server-side, not just hidden in the frontend, same as the rest of
     // the app's revenue-sensitive endpoints (Reports, Accounting).
     @GetMapping("/sales-trend")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public ApiResponse<SalesTrendDto> salesTrend(@RequestParam(defaultValue = "30") int days) {
         return ApiResponse.ok(dashboardService.salesTrend(days));
+    }
+
+    // Revenue overview for the selected period (default: last 30 days) vs the period before it.
+    @GetMapping("/overview")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    public ApiResponse<DashboardOverviewDto> overview(@RequestParam(defaultValue = "30") int days) {
+        if (days < 7 || days > 366) {
+            throw new IllegalArgumentException("days must be between 7 and 366");
+        }
+        return ApiResponse.ok(dashboardOverviewService.overview(days));
     }
 
     @GetMapping("/top-products")

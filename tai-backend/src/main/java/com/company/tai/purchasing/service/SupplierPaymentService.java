@@ -36,7 +36,7 @@ public class SupplierPaymentService {
 
     @Transactional
     public SupplierPaymentDto recordForPurchaseOrder(Long purchaseOrderId, SupplierPaymentRequest request) {
-        PurchaseOrder po = purchaseOrderRepository.findById(purchaseOrderId)
+        PurchaseOrder po = purchaseOrderRepository.findByIdForUpdate(purchaseOrderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase order not found with id: " + purchaseOrderId));
 
         // Outstanding balance mirrors the Accounts Payable liability JournalService posts in

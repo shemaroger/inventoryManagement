@@ -1,5 +1,7 @@
 package com.company.tai.sales.dto;
 
+import com.company.tai.sales.entity.SalePaymentMethod;
+
 import com.company.tai.sales.entity.PaymentType;
 import com.company.tai.sales.entity.SaleStatus;
 
@@ -23,6 +25,8 @@ public record SaleDto(
         BigDecimal subtotal,
         BigDecimal vatAmount,
         BigDecimal totalAmount,
+        BigDecimal depositAmount,
+        SalePaymentMethod depositMethod,
         String notes,
         String createdByName,
         Instant createdAt,

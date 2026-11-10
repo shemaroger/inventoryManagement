@@ -1,156 +1,119 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import {
-  LayoutDashboard,
-  Package,
-  Tags,
-  BookmarkCheck,
-  Warehouse,
-  BarChart3,
-  Users,
-  UserSquare2,
-  ShoppingCart,
-  Truck,
-  ClipboardList,
-  Sparkles,
-  CalendarClock,
-  ShieldCheck,
-  History,
-  Building2,
-  Briefcase,
-  PackageSearch,
-  LogOut,
-  ChevronDown,
-  FileText,
-  Landmark,
-  BookText,
-  Wallet,
-  Scale,
-  Percent,
-  TrendingUp,
-  FileBarChart,
-  LineChart as LineChartIcon,
-  X,
-  Undo2,
-} from 'lucide-react'
+import { Bell, Settings, Search, ChevronDown, MoreVertical, LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
+import { useNotifications } from '../../context/NotificationContext'
+import { matchesPath, openCommandPalette, visibleSections } from './navigation'
 
-const NAV_GROUPS = [
-  {
-    section: 'Overview',
-    items: [
-      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-      { to: '/reports/business', label: 'Business Report', icon: Briefcase, managerUp: true },
-      { to: '/ask', label: 'Ask Tai', icon: Sparkles },
-    ],
-  },
-  {
-    section: 'Inventory',
-    items: [
-      { to: '/products', label: 'Products', icon: Package },
-      { to: '/categories', label: 'Categories', icon: Tags },
-      { to: '/brands', label: 'Brands', icon: BookmarkCheck },
-      { to: '/warehouses', label: 'Warehouses', icon: Warehouse },
-      { to: '/stock', label: 'Stock', icon: BarChart3 },
-    ],
-  },
-  {
-    section: 'Sales',
-    items: [
-      { to: '/customers', label: 'Customers', icon: UserSquare2 },
-      { to: '/sales', label: 'Sales', icon: ShoppingCart },
-      { to: '/returns', label: 'Returns', icon: Undo2 },
-    ],
-  },
-  {
-    section: 'Purchasing',
-    items: [
-      { to: '/suppliers', label: 'Suppliers', icon: Truck },
-      { to: '/purchase-orders', label: 'Purchase Orders', icon: ClipboardList },
-    ],
-  },
-  {
-    section: 'Intelligence',
-    items: [
-      { to: '/forecast', label: 'Forecast', icon: CalendarClock },
-      { to: '/reorders', label: 'Reorders', icon: PackageSearch, badgeKey: 'reorderOpenCount' },
-      { to: '/analytics', label: 'Analytics', icon: LineChartIcon, managerUp: true },
-    ],
-  },
-  {
-    section: 'Accounting',
-    items: [
-      { to: '/accounts', label: 'Chart of Accounts', icon: Landmark, adminOnly: true },
-      { to: '/journal-entries', label: 'Journal Entries', icon: BookText, adminOnly: true },
-      { to: '/cash/expenditures', label: 'Cash Management', icon: Wallet, adminOnly: true },
-      { to: '/cash/reconciliation', label: 'Bank Reconciliation', icon: Scale, adminOnly: true },
-      { to: '/reports/vat', label: 'VAT Report', icon: Percent, managerUp: true },
-      { to: '/reports/profit-loss', label: 'Profit & Loss', icon: TrendingUp, managerUp: true },
-      { to: '/reports/balance-sheet', label: 'Balance Sheet', icon: FileBarChart, managerUp: true },
-    ],
-  },
-  {
-    section: 'Administration',
-    items: [
-      { to: '/users', label: 'Users', icon: Users, adminOnly: true },
-      { to: '/anomalies', label: 'Activity Review', icon: ShieldCheck, adminOnly: true },
-      { to: '/audit-log', label: 'Audit Log', icon: History, adminOnly: true },
-      { to: '/reports/daily-records', label: 'Daily Records', icon: FileText, managerUp: true },
-      { to: '/settings/company', label: 'Company Profile', icon: Building2 },
-    ],
-  },
-]
+const RAIL_KEY = 'tai_sidebar_rail'
+const OPEN_GROUPS_KEY = 'tai_sidebar_open_groups'
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
-const COLLAPSED_STORAGE_KEY = 'tai_sidebar_collapsed'
-
-function isItemActive(item, pathname) {
-  if (item.end) return pathname === item.to
-  return pathname === item.to || pathname.startsWith(`${item.to}/`)
+function readStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) : fallback
+  } catch {
+    return fallback
+  }
 }
 
-function findActiveSection(pathname) {
-  const group = NAV_GROUPS.find((g) => g.items.some((item) => isItemActive(item, pathname)))
-  return group?.section ?? null
+function initials(name) {
+  return (name || '?')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase()
 }
 
-function getDefaultCollapsedState(pathname) {
-  const activeSection = findActiveSection(pathname)
-  return NAV_GROUPS.reduce((acc, group) => {
-    acc[group.section] = group.section !== activeSection
-    return acc
-  }, {})
+function CountBadge({ count, urgent = false }) {
+  if (!count) return null
+  return (
+    <span
+      className={`ml-auto min-w-5 rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none tabular-nums ${
+        urgent ? 'bg-orange-500 text-white' : 'bg-white/10 text-navy-100'
+      }`}
+    >
+      {count}
+    </span>
+  )
+}
+
+// Orange marker on the left edge of the current top-level row.
+function ActiveMarker() {
+  return <span className="absolute -left-4 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-orange-500" aria-hidden="true" />
 }
 
 export default function Sidebar({ open = false, onClose = () => {} }) {
-  const { user, logout, hasRole } = useAuth()
+  const { user, logout, can } = useAuth()
   const location = useLocation()
-  const [badgeCounts, setBadgeCounts] = useState({})
-  const [collapsedSections, setCollapsedSections] = useState(() => {
-    try {
-      const stored = localStorage.getItem(COLLAPSED_STORAGE_KEY)
-      if (stored) return JSON.parse(stored)
-    } catch {
-      // ignore malformed storage, fall through to computed default
-    }
-    return getDefaultCollapsedState(location.pathname)
-  })
+  const menuRef = useRef(null)
+
+  // Desktop only: icon rail vs full width. The mobile drawer is always full width.
+  const [rail, setRail] = useState(() => readStorage(RAIL_KEY, false))
+  const [openGroups, setOpenGroups] = useState(() => readStorage(OPEN_GROUPS_KEY, []))
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [counts, setCounts] = useState({})
+  const { unreadCount, latestId } = useNotifications()
+  const collapsed = rail && !open
 
   useEffect(() => {
     axiosClient
       .get('/reorder-suggestions/summary')
-      .then((res) => setBadgeCounts((prev) => ({ ...prev, reorderOpenCount: res.data.data.openCount })))
+      .then((res) => setCounts((c) => ({ ...c, reorders: res.data.data.openCount })))
       .catch(() => {})
-  }, [])
+    axiosClient
+      .get('/stock-requests/summary')
+      .then((res) => setCounts((c) => ({ ...c, stockRequests: res.data.data.pendingCount })))
+      .catch(() => {})
+    // Re-read whenever a new notification lands — it usually means a request was raised or approved.
+  }, [latestId])
+
+  const sections = useMemo(() => visibleSections(can), [can])
+
+  const activeGroup = sections
+    .flatMap((s) => s.rows)
+    .find((row) => row.group && row.items.some((i) => matchesPath(i, location.pathname)))?.group
+
+  // Landing on a page opens its group, so the current page is always visible in the menu.
+  useEffect(() => {
+    if (activeGroup) setOpenGroups((g) => (g.includes(activeGroup) ? g : [...g, activeGroup]))
+  }, [activeGroup])
 
   useEffect(() => {
-    localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(collapsedSections))
-  }, [collapsedSections])
+    try {
+      localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify(openGroups))
+      localStorage.setItem(RAIL_KEY, JSON.stringify(rail))
+    } catch {
+      // storage unavailable — the menu still works, it just won't remember its state
+    }
+  }, [openGroups, rail])
 
-  const toggleSection = (section) => {
-    setCollapsedSections((prev) => ({ ...prev, [section]: !prev[section] }))
+  useEffect(() => {
+    if (!menuOpen) return
+    const onClick = (e) => !menuRef.current?.contains(e.target) && setMenuOpen(false)
+    document.addEventListener('mousedown', onClick)
+    return () => document.removeEventListener('mousedown', onClick)
+  }, [menuOpen])
+
+  const toggleGroup = (group) => setOpenGroups((g) => (g.includes(group) ? g.filter((x) => x !== group) : [...g, group]))
+
+  const openFromRail = (group) => {
+    setRail(false)
+    setOpenGroups((g) => (g.includes(group) ? g : [...g, group]))
   }
+
+  const groupCount = (row) => row.items.reduce((sum, i) => sum + (i.badgeKey ? counts[i.badgeKey] || 0 : 0), 0)
+  const roleLabel = (user?.roles || []).map((r) => r.charAt(0) + r.slice(1).toLowerCase()).join(', ')
+
+  const rowBase = 'relative flex w-full items-center gap-3 rounded-lg text-sm font-medium transition-colors duration-150 motion-reduce:transition-none'
+  const rowPad = collapsed ? 'justify-center p-2.5' : 'px-3 py-2'
+  const idle = 'text-navy-200 hover:bg-white/[0.06] hover:text-white'
+  const current = 'bg-white/10 text-white'
+  const iconClass = (active) => `shrink-0 transition-colors ${active ? 'text-orange-400' : 'text-navy-300 group-hover:text-white'}`
 
   return (
     <>
@@ -170,98 +133,277 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
       </AnimatePresence>
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex h-screen w-64 flex-shrink-0 -translate-x-full flex-col bg-navy-700 text-white transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 lg:transition-none ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-screen flex-shrink-0 -translate-x-full flex-col bg-gradient-to-b from-navy-800 to-navy-900 text-white shadow-xl transition-[transform,width] duration-200 ease-in-out motion-reduce:transition-none lg:static lg:translate-x-0 lg:shadow-none ${
           open ? 'translate-x-0' : ''
-        }`}
+        } ${collapsed ? 'w-[76px]' : 'w-72'}`}
+        aria-label="Main navigation"
       >
-        <div className="relative flex items-center border-b border-navy-600">
-          <img src="/logo.png" alt="Mapleco" className="h-20 w-full object-contain bg-white" />
+        {/* Brand */}
+        <div className={`flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.06] ${collapsed ? 'justify-center px-3' : 'px-5'}`}>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-white/10">
+            <img src="/logo.png" alt="" className="h-8 w-8 object-contain" />
+          </span>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-semibold leading-tight tracking-tight">Mapleco</p>
+              <p className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-orange-300/90">TAI Inventory</p>
+            </div>
+          )}
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => setRail(true)}
+              className="hidden rounded-lg p-1.5 text-navy-300 transition-colors hover:bg-white/10 hover:text-white lg:inline-flex"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+            >
+              <PanelLeftClose size={18} />
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-2 top-2 rounded-full p-1.5 text-navy-500 transition-colors hover:bg-black/10 lg:hidden"
+            className="rounded-lg p-1.5 text-navy-300 hover:bg-white/10 hover:text-white lg:hidden"
             aria-label="Close menu"
           >
             <X size={20} />
           </button>
         </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
-        {NAV_GROUPS.map((group) => {
-          const visibleItems = group.items.filter((item) => {
-            if (item.adminOnly) return hasRole('ADMIN')
-            if (item.managerUp) return hasRole('ADMIN') || hasRole('MANAGER')
-            return true
-          })
-          if (visibleItems.length === 0) return null
+        {/* Search: opens the ⌘K palette */}
+        <div className={`pt-4 ${collapsed ? 'px-3' : 'px-4'}`}>
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            className={`group flex w-full items-center gap-2.5 rounded-lg bg-white/[0.06] text-sm text-navy-300 ring-1 ring-white/10 transition-colors hover:bg-white/10 hover:text-white ${
+              collapsed ? 'justify-center p-2.5' : 'px-3 py-2'
+            }`}
+            aria-label="Search pages and actions"
+            title={collapsed ? `Search (${isMac ? '⌘K' : 'Ctrl K'})` : undefined}
+          >
+            <Search size={16} className="shrink-0" />
+            {!collapsed && (
+              <>
+                <span className="flex-1 text-left">Search</span>
+                <kbd className="hidden shrink-0 rounded border border-white/15 px-1.5 text-[10px] text-navy-300 sm:inline">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+              </>
+            )}
+          </button>
+        </div>
 
-          const isCollapsed = collapsedSections[group.section]
+        {/* Main navigation */}
+        <nav className={`flex-1 overflow-y-auto pb-4 [scrollbar-color:rgba(255,255,255,0.15)_transparent] [scrollbar-width:thin] ${collapsed ? 'px-3' : 'px-4'}`}>
+          {sections.map((section, sectionIndex) => (
+            <div key={section.section} className={sectionIndex === 0 ? 'pt-4' : 'pt-5'}>
+              {collapsed ? (
+                sectionIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-white/10" aria-hidden="true" />
+              ) : (
+                <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-navy-400">{section.section}</p>
+              )}
+              <div className="space-y-0.5">
+                {section.rows.map((row) => {
+                  const Icon = row.icon
 
-          return (
-            <div key={group.section}>
-              <button
-                type="button"
-                onClick={() => toggleSection(group.section)}
-                className="flex w-full items-center justify-between px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy-400 hover:text-navy-200"
-              >
-                <span>{group.section}</span>
-                <ChevronDown
-                  size={14}
-                  strokeWidth={2.5}
-                  className={`transition-transform duration-150 ${isCollapsed ? '-rotate-90' : 'rotate-0'}`}
-                />
-              </button>
-              <div
-                className={`grid transition-[grid-template-rows] duration-150 ease-in-out ${
-                  isCollapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'
-                }`}
-              >
-                <div className="overflow-hidden">
-                  <div className="space-y-1">
-                    {visibleItems.map(({ to, label, icon: Icon, end, badgeKey }) => {
-                      const badgeCount = badgeKey ? badgeCounts[badgeKey] : null
-                      return (
-                        <NavLink
-                          key={to}
-                          to={to}
-                          end={end}
-                          className={({ isActive }) =>
-                            `flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-all duration-150 ${
-                              isActive
-                                ? 'bg-orange-500 text-white'
-                                : 'text-navy-100 hover:translate-x-0.5 hover:bg-navy-600 hover:text-white'
-                            }`
-                          }
-                        >
-                          <Icon size={18} strokeWidth={2} />
-                          <span className="flex-1">{label}</span>
-                          {badgeCount > 0 && (
-                            <span className="rounded-full bg-orange-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
-                              {badgeCount}
-                            </span>
-                          )}
-                        </NavLink>
-                      )
-                    })}
-                  </div>
-                </div>
+                  if (!row.group) {
+                    return (
+                      <NavLink
+                        key={row.to}
+                        to={row.to}
+                        end={row.end}
+                        title={collapsed ? row.label : undefined}
+                        className={({ isActive }) => `group ${rowBase} ${rowPad} ${isActive ? current : idle}`}
+                      >
+                        {({ isActive }) => (
+                          <>
+                            {isActive && !collapsed && <ActiveMarker />}
+                            <Icon size={18} className={iconClass(isActive)} />
+                            {!collapsed && <span className="truncate">{row.label}</span>}
+                          </>
+                        )}
+                      </NavLink>
+                    )
+                  }
+
+                  const isOpen = openGroups.includes(row.group)
+                  const hasActive = row.group === activeGroup
+                  const count = groupCount(row)
+
+                  if (collapsed) {
+                    return (
+                      <button
+                        key={row.group}
+                        type="button"
+                        onClick={() => openFromRail(row.group)}
+                        title={row.group}
+                        aria-label={row.group}
+                        className={`group ${rowBase} ${rowPad} ${hasActive ? current : idle}`}
+                      >
+                        <Icon size={18} className={iconClass(hasActive)} />
+                        {count > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-orange-500" aria-hidden="true" />}
+                      </button>
+                    )
+                  }
+
+                  return (
+                    <div key={row.group}>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(row.group)}
+                        aria-expanded={isOpen}
+                        className={`group ${rowBase} ${rowPad} ${hasActive ? 'text-white' : idle} ${hasActive && !isOpen ? 'bg-white/10' : 'hover:bg-white/[0.06]'}`}
+                      >
+                        {hasActive && !isOpen && <ActiveMarker />}
+                        <Icon size={18} className={iconClass(hasActive)} />
+                        <span className="flex-1 truncate text-left">{row.group}</span>
+                        {!isOpen && <CountBadge count={count} />}
+                        <ChevronDown
+                          size={15}
+                          className={`shrink-0 text-navy-400 transition-transform duration-150 motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                      <div
+                        className={`grid transition-[grid-template-rows] duration-150 ease-in-out motion-reduce:transition-none ${
+                          isOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+                        }`}
+                      >
+                        <div className="overflow-hidden">
+                          <ul className="relative my-1 ml-[21px] space-y-0.5 border-l border-white/10 pl-3">
+                            {row.items.map((item) => (
+                              <li key={item.to}>
+                                <NavLink
+                                  to={item.to}
+                                  tabIndex={isOpen ? undefined : -1}
+                                  className={({ isActive }) =>
+                                    `relative flex items-center gap-2 rounded-md px-3 py-1.5 text-[13px] transition-colors duration-150 motion-reduce:transition-none ${
+                                      isActive ? 'bg-white/10 font-semibold text-white' : 'text-navy-300 hover:bg-white/[0.06] hover:text-white'
+                                    }`
+                                  }
+                                >
+                                  {({ isActive }) => (
+                                    <>
+                                      {isActive && (
+                                        <span className="absolute -left-[13px] top-1 bottom-1 w-0.5 rounded-full bg-orange-500" aria-hidden="true" />
+                                      )}
+                                      <span className="truncate">{item.label}</span>
+                                      <CountBadge count={item.badgeKey ? counts[item.badgeKey] : 0} urgent={item.badgeKey === 'stockRequests'} />
+                                    </>
+                                  )}
+                                </NavLink>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             </div>
-          )
-        })}
-      </nav>
+          ))}
+        </nav>
 
-      <div className="border-t border-navy-600 px-4 py-4">
-        <p className="truncate text-sm font-medium">{user?.fullName}</p>
-        <p className="truncate text-xs text-navy-300">{user?.email}</p>
-        <button
-          onClick={logout}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-navy-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-navy-500"
-        >
-          <LogOut size={16} />
-          Log out
-        </button>
-      </div>
+        {/* Secondary links */}
+        <div className={`space-y-0.5 border-t border-white/[0.06] py-3 ${collapsed ? 'px-3' : 'px-4'}`}>
+          <NavLink
+            to="/notifications"
+            title={collapsed ? 'Notifications' : undefined}
+            className={({ isActive }) => `group ${rowBase} ${rowPad} ${isActive ? current : idle}`}
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && !collapsed && <ActiveMarker />}
+                <Bell size={18} className={iconClass(isActive)} />
+                {!collapsed && <span className="truncate">Notifications</span>}
+                {!collapsed && <CountBadge count={unreadCount} urgent />}
+                {collapsed && unreadCount > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-orange-500" aria-hidden="true" />}
+              </>
+            )}
+          </NavLink>
+          <NavLink
+            to="/settings/company"
+            title={collapsed ? 'Settings' : undefined}
+            className={({ isActive }) => `group ${rowBase} ${rowPad} ${isActive ? current : idle}`}
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && !collapsed && <ActiveMarker />}
+                <Settings size={18} className={iconClass(isActive)} />
+                {!collapsed && <span className="truncate">Settings</span>}
+              </>
+            )}
+          </NavLink>
+          {collapsed && (
+            <button
+              type="button"
+              onClick={() => setRail(false)}
+              className={`group ${rowBase} ${rowPad} ${idle} hidden lg:flex`}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+            >
+              <PanelLeftOpen size={18} className="shrink-0 text-navy-300 group-hover:text-white" />
+            </button>
+          )}
+        </div>
+
+        {/* User */}
+        <div className={`relative pb-4 ${collapsed ? 'px-3' : 'px-4'}`} ref={menuRef}>
+          <div className={`flex items-center gap-3 rounded-xl ${collapsed ? 'justify-center' : 'bg-white/[0.06] p-2.5 ring-1 ring-white/10'}`}>
+            <button
+              type="button"
+              onClick={() => collapsed && setMenuOpen((o) => !o)}
+              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-sm font-semibold text-white shadow-sm"
+              aria-label={collapsed ? 'Account menu' : undefined}
+              tabIndex={collapsed ? 0 : -1}
+            >
+              {initials(user?.fullName)}
+              <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-green-500 ring-2 ring-navy-900" aria-hidden="true" />
+            </button>
+            {!collapsed && (
+              <>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold capitalize">{user?.fullName}</p>
+                  <p className="truncate text-xs text-navy-300">{roleLabel || user?.email}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((o) => !o)}
+                  className="rounded-lg p-1.5 text-navy-300 hover:bg-white/10 hover:text-white"
+                  aria-label="Account menu"
+                  aria-expanded={menuOpen}
+                >
+                  <MoreVertical size={16} />
+                </button>
+              </>
+            )}
+          </div>
+
+          <AnimatePresence>
+            {menuOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.12 }}
+                className={`absolute bottom-full z-50 mb-2 w-60 overflow-hidden rounded-xl bg-white text-navy-800 shadow-xl ring-1 ring-navy-100 ${collapsed ? 'left-3' : 'right-4'}`}
+                role="menu"
+              >
+                <div className="border-b border-navy-100 px-4 py-3">
+                  <p className="truncate text-sm font-semibold capitalize">{user?.fullName}</p>
+                  <p className="truncate text-xs text-navy-400">{user?.email}</p>
+                  {roleLabel && <p className="mt-1.5 inline-block rounded-full bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-600">{roleLabel}</p>}
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={logout}
+                  className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                >
+                  <LogOut size={16} /> Log out
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </aside>
     </>
   )

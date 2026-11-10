@@ -25,21 +25,25 @@ public class StockController {
     private final StockService stockService;
 
     @GetMapping("/warehouse/{warehouseId}")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<List<StockItemDto>> byWarehouse(@PathVariable Long warehouseId) {
         return ApiResponse.ok(stockService.getStockForWarehouse(warehouseId));
     }
 
     @GetMapping("/product/{productId}")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<List<StockItemDto>> byProduct(@PathVariable Long productId) {
         return ApiResponse.ok(stockService.getStockForProduct(productId));
     }
 
     @GetMapping("/low-stock")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<List<StockItemDto>> lowStock() {
         return ApiResponse.ok(stockService.getLowStock());
     }
 
     @GetMapping("/adjustments")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<Page<StockAdjustmentDto>> adjustmentHistory(
             @RequestParam(required = false) Long productId,
             @RequestParam(required = false) Long warehouseId,
@@ -51,13 +55,13 @@ public class StockController {
     }
 
     @PostMapping("/adjustments")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','STAFF')")
+    @PreAuthorize("hasAuthority('STOCK_ADJUST')")
     public ApiResponse<StockItemDto> adjust(@Valid @RequestBody StockAdjustmentRequest request) {
         return ApiResponse.ok("Stock adjustment applied", stockService.applyAdjustment(request));
     }
 
     @PostMapping("/transfers")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','STAFF')")
+    @PreAuthorize("hasAuthority('STOCK_ADJUST')")
     public ApiResponse<StockTransferResult> transfer(@Valid @RequestBody StockTransferRequest request) {
         return ApiResponse.ok("Stock transferred", stockService.transfer(request));
     }

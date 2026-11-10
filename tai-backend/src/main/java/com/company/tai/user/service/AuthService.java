@@ -7,8 +7,10 @@ import com.company.tai.user.dto.AuthResponse;
 import com.company.tai.user.dto.LoginChallengeResponse;
 import com.company.tai.user.dto.LoginRequest;
 import com.company.tai.user.dto.RegisterRequest;
+import com.company.tai.user.dto.RegisterResponse;
 import com.company.tai.user.dto.VerifyOtpRequest;
 import com.company.tai.user.entity.LoginOtp;
+import com.company.tai.user.entity.Permission;
 import com.company.tai.user.entity.Role;
 import com.company.tai.user.entity.User;
 import com.company.tai.user.repository.LoginOtpRepository;
@@ -17,11 +19,13 @@ import com.company.tai.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -60,8 +64,22 @@ public class AuthService {
     @Value("${app.otp.debug-expose-code:false}")
     private boolean debugExposeCode;
 
+    // Accounts are normally created by an administrator (Users page). Public self-registration is
+    // off unless explicitly enabled; even then it only ever grants the view-only STAFF role.
+    @Value("${app.auth.self-registration-enabled:false}")
+    private boolean selfRegistrationEnabled;
+
+    // Abuse limits on emailed login codes, per account.
+    private static final int MAX_CODES_PER_WINDOW = 5;
+    private static final long CODE_WINDOW_MINUTES = 15;
+    private static final long RESEND_COOLDOWN_SECONDS = 30;
+
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
+    public RegisterResponse register(RegisterRequest request) {
+        if (!selfRegistrationEnabled) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Self-registration is turned off — ask an administrator to create your account");
+        }
         if (userRepository.existsByEmail(request.email())) {
             throw new BusinessRuleException("An account with this email already exists");
         }
@@ -82,9 +100,7 @@ public class AuthService {
                 .build();
 
         userRepository.save(user);
-
-        String token = jwtService.generateAccessToken(user);
-        return AuthResponse.of(token, user.getId(), user.getFullName(), user.getEmail(), extractRoleNames(user));
+        return new RegisterResponse(user.getId(), user.getFullName(), user.getEmail(), extractRoleNames(user));
     }
 
     /**
@@ -111,6 +127,13 @@ public class AuthService {
         if (previous.isConsumed()) {
             throw new BusinessRuleException("This login session has already been completed");
         }
+        loginOtpRepository.findTopByUserIdOrderByCreatedAtDesc(previous.getUser().getId()).ifPresent(latest -> {
+            long secondsSince = ChronoUnit.SECONDS.between(latest.getCreatedAt(), Instant.now());
+            if (secondsSince < RESEND_COOLDOWN_SECONDS) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "Please wait " + (RESEND_COOLDOWN_SECONDS - secondsSince) + " seconds before requesting another code");
+            }
+        });
         return issueOtp(previous.getUser());
     }
 
@@ -140,10 +163,20 @@ public class AuthService {
 
         User user = otp.getUser();
         String token = jwtService.generateAccessToken(user);
-        return AuthResponse.of(token, user.getId(), user.getFullName(), user.getEmail(), extractRoleNames(user));
+        return AuthResponse.of(token, user.getId(), user.getFullName(), user.getEmail(), extractRoleNames(user), extractPermissionCodes(user));
     }
 
     private LoginChallengeResponse issueOtp(User user) {
+        Instant now = Instant.now();
+        if (loginOtpRepository.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(CODE_WINDOW_MINUTES, ChronoUnit.MINUTES))
+                >= MAX_CODES_PER_WINDOW) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many login codes requested for this account — wait " + CODE_WINDOW_MINUTES + " minutes and try again");
+        }
+        // Only the newest code can ever be used: every earlier unused one dies now, so guessing
+        // can't be spread across several live codes.
+        loginOtpRepository.expireActiveForUser(user.getId(), now);
+
         String code = generateNumericCode(otpLength);
         String challengeToken = generateChallengeToken();
 
@@ -156,10 +189,13 @@ public class AuthService {
                 .build();
         loginOtpRepository.save(otp);
 
-        // Always visible on the backend terminal too, so a developer running the app locally
-        // doesn't have to check an inbox to log in.
-        log.info("Login OTP for {}: {} (expires in {} min)", maskEmail(user.getEmail()), code, otpExpiryMinutes);
+        // Only in debug mode (local dev / tests): a code in the server log is as good as the
+        // second factor itself to anyone who can read the logs.
+        if (debugExposeCode) {
+            log.info("Login OTP for {}: {} (expires in {} min) [debug mode]", maskEmail(user.getEmail()), code, otpExpiryMinutes);
+        }
 
+        boolean emailSent = false;
         try {
             emailService.send(
                     user.getEmail(),
@@ -167,6 +203,7 @@ public class AuthService {
                     "Your one-time verification code is: " + code + "\n\n"
                             + "It expires in " + otpExpiryMinutes + " minutes. If you did not request this, you can ignore this email."
             );
+            emailSent = true;
         } catch (Exception ex) {
             // Don't let a mail-provider outage lock users out of a login attempt that already
             // passed password verification; the code is still valid and can be retrieved via
@@ -178,6 +215,7 @@ public class AuthService {
                 challengeToken,
                 maskEmail(user.getEmail()),
                 otpExpiryMinutes * 60,
+                emailSent,
                 debugExposeCode ? code : null
         );
     }
@@ -204,6 +242,13 @@ public class AuthService {
         String local = email.substring(0, at);
         String visible = local.substring(0, Math.min(2, local.length()));
         return visible + "***" + email.substring(at);
+    }
+
+    private Set<String> extractPermissionCodes(User user) {
+        return user.getRoles().stream()
+                .flatMap(role -> role.getPermissions().stream())
+                .map(Permission::getCode)
+                .collect(Collectors.toSet());
     }
 
     private Set<String> extractRoleNames(User user) {

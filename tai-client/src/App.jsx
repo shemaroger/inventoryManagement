@@ -24,11 +24,14 @@ import SalesList from './pages/sales/SalesList'
 import SaleFormPage from './pages/sales/SaleFormPage'
 import SaleDetailPage from './pages/sales/SaleDetailPage'
 import ReturnsPage from './pages/returns/ReturnsPage'
+import StockRequestsList from './pages/stockRequests/StockRequestsList'
+import StockRequestDetailPage from './pages/stockRequests/StockRequestDetailPage'
 import AskPage from './pages/ask/AskPage'
 import ForecastPage from './pages/forecast/ForecastPage'
 import AnomaliesList from './pages/anomalies/AnomaliesList'
 import AuditLogList from './pages/audit/AuditLogList'
 import CompanyProfilePage from './pages/settings/CompanyProfilePage'
+import RolesPermissionsPage from './pages/settings/RolesPermissionsPage'
 import OwnerReportPage from './pages/reports/OwnerReportPage'
 import ReordersList from './pages/reorders/ReordersList'
 import DailyRecordsPage from './pages/reports/DailyRecordsPage'
@@ -40,8 +43,10 @@ import CashManagementPage from './pages/cash/CashManagementPage'
 import BankReconciliationPage from './pages/cash/BankReconciliationPage'
 import VatReportPage from './pages/vat/VatReportPage'
 import ProfitLossPage from './pages/financials/ProfitLossPage'
+import CashFlowPage from './pages/financials/CashFlowPage'
 import BalanceSheetPage from './pages/financials/BalanceSheetPage'
 import AnalyticsPage from './pages/analytics/AnalyticsPage'
+import NotificationsPage from './pages/notifications/NotificationsPage'
 
 export default function App() {
   return (
@@ -63,43 +68,49 @@ export default function App() {
               }
             >
               <Route path="/" element={<Dashboard />} />
-              <Route path="/users" element={<UsersList />} />
-              <Route path="/users/new" element={<UserFormPage />} />
-              <Route path="/users/:id" element={<UserDetailPage />} />
-              <Route path="/users/:id/edit" element={<UserFormPage />} />
-              <Route path="/categories" element={<CategoriesList />} />
-              <Route path="/products" element={<ProductsList />} />
-              <Route path="/brands" element={<BrandsList />} />
-              <Route path="/stock" element={<StockPage />} />
-              <Route path="/warehouses" element={<WarehousesList />} />
-              <Route path="/suppliers" element={<SuppliersList />} />
-              <Route path="/purchase-orders" element={<PurchaseOrdersList />} />
-              <Route path="/purchase-orders/new" element={<PurchaseOrderFormPage />} />
-              <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
-              <Route path="/customers" element={<CustomersList />} />
-              <Route path="/customers/:id/statement" element={<CustomerStatementPage />} />
-              <Route path="/sales" element={<SalesList />} />
-              <Route path="/sales/new" element={<SaleFormPage />} />
-              <Route path="/sales/:id" element={<SaleDetailPage />} />
-              <Route path="/returns" element={<ReturnsPage />} />
-              <Route path="/ask" element={<AskPage />} />
-              <Route path="/forecast" element={<ForecastPage />} />
-              <Route path="/anomalies" element={<AnomaliesList />} />
-              <Route path="/audit-log" element={<AuditLogList />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/users" element={<ProtectedRoute perm="USER_VIEW"><UsersList /></ProtectedRoute>} />
+              <Route path="/users/new" element={<ProtectedRoute perm="USER_MANAGE"><UserFormPage /></ProtectedRoute>} />
+              <Route path="/users/:id" element={<ProtectedRoute perm="USER_VIEW"><UserDetailPage /></ProtectedRoute>} />
+              <Route path="/users/:id/edit" element={<ProtectedRoute perm="USER_MANAGE"><UserFormPage /></ProtectedRoute>} />
+              <Route path="/categories" element={<ProtectedRoute perm="PRODUCT_VIEW"><CategoriesList /></ProtectedRoute>} />
+              <Route path="/products" element={<ProtectedRoute perm="PRODUCT_VIEW"><ProductsList /></ProtectedRoute>} />
+              <Route path="/brands" element={<ProtectedRoute perm="PRODUCT_VIEW"><BrandsList /></ProtectedRoute>} />
+              <Route path="/stock" element={<ProtectedRoute perm="PRODUCT_VIEW"><StockPage /></ProtectedRoute>} />
+              <Route path="/warehouses" element={<ProtectedRoute perm="PRODUCT_VIEW"><WarehousesList /></ProtectedRoute>} />
+              <Route path="/suppliers" element={<ProtectedRoute perm="PURCHASE_VIEW"><SuppliersList /></ProtectedRoute>} />
+              <Route path="/purchase-orders" element={<ProtectedRoute perm="PURCHASE_VIEW"><PurchaseOrdersList /></ProtectedRoute>} />
+              <Route path="/purchase-orders/new" element={<ProtectedRoute perm="PURCHASE_MANAGE"><PurchaseOrderFormPage /></ProtectedRoute>} />
+              <Route path="/purchase-orders/:id" element={<ProtectedRoute perm="PURCHASE_VIEW"><PurchaseOrderDetailPage /></ProtectedRoute>} />
+              <Route path="/customers" element={<ProtectedRoute perm="SALE_VIEW"><CustomersList /></ProtectedRoute>} />
+              <Route path="/customers/:id/statement" element={<ProtectedRoute perm="SALE_VIEW"><CustomerStatementPage /></ProtectedRoute>} />
+              <Route path="/sales" element={<ProtectedRoute perm="SALE_VIEW"><SalesList /></ProtectedRoute>} />
+              <Route path="/sales/new" element={<ProtectedRoute perm="SALE_CREATE"><SaleFormPage /></ProtectedRoute>} />
+              <Route path="/sales/:id/edit" element={<ProtectedRoute perm="SALE_CREATE"><SaleFormPage /></ProtectedRoute>} />
+              <Route path="/sales/:id" element={<ProtectedRoute perm="SALE_VIEW"><SaleDetailPage /></ProtectedRoute>} />
+              <Route path="/returns" element={<ProtectedRoute perm={['SALE_VIEW', 'PURCHASE_VIEW']}><ReturnsPage /></ProtectedRoute>} />
+              <Route path="/stock-requests" element={<ProtectedRoute perm={['STOCK_REQUEST_CREATE', 'STOCK_REQUEST_APPROVE', 'PURCHASE_MANAGE']}><StockRequestsList /></ProtectedRoute>} />
+              <Route path="/stock-requests/:id" element={<ProtectedRoute perm={['STOCK_REQUEST_CREATE', 'STOCK_REQUEST_APPROVE', 'PURCHASE_MANAGE']}><StockRequestDetailPage /></ProtectedRoute>} />
+              <Route path="/ask" element={<ProtectedRoute perm="PRODUCT_VIEW"><AskPage /></ProtectedRoute>} />
+              <Route path="/forecast" element={<ProtectedRoute perm="PRODUCT_VIEW"><ForecastPage /></ProtectedRoute>} />
+              <Route path="/anomalies" element={<ProtectedRoute perm="AUDIT_VIEW"><AnomaliesList /></ProtectedRoute>} />
+              <Route path="/audit-log" element={<ProtectedRoute perm="AUDIT_VIEW"><AuditLogList /></ProtectedRoute>} />
               <Route path="/settings/company" element={<CompanyProfilePage />} />
-              <Route path="/reports/business" element={<OwnerReportPage />} />
-              <Route path="/reorders" element={<ReordersList />} />
-              <Route path="/reports/daily-records" element={<DailyRecordsPage />} />
-              <Route path="/accounts" element={<AccountsList />} />
-              <Route path="/accounts/:id/ledger" element={<AccountLedgerPage />} />
-              <Route path="/journal-entries" element={<JournalEntriesList />} />
-              <Route path="/journal-entries/new" element={<JournalEntryFormPage />} />
-              <Route path="/cash/expenditures" element={<CashManagementPage />} />
-              <Route path="/cash/reconciliation" element={<BankReconciliationPage />} />
-              <Route path="/reports/vat" element={<VatReportPage />} />
-              <Route path="/reports/profit-loss" element={<ProfitLossPage />} />
-              <Route path="/reports/balance-sheet" element={<BalanceSheetPage />} />
-              <Route path="/analytics" element={<AnalyticsPage />} />
+              <Route path="/settings/roles" element={<ProtectedRoute perm="ROLE_MANAGE"><RolesPermissionsPage /></ProtectedRoute>} />
+              <Route path="/reports/business" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><OwnerReportPage /></ProtectedRoute>} />
+              <Route path="/reorders" element={<ProtectedRoute perm="PRODUCT_VIEW"><ReordersList /></ProtectedRoute>} />
+              <Route path="/reports/daily-records" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><DailyRecordsPage /></ProtectedRoute>} />
+              <Route path="/accounts" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><AccountsList /></ProtectedRoute>} />
+              <Route path="/accounts/:id/ledger" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><AccountLedgerPage /></ProtectedRoute>} />
+              <Route path="/journal-entries" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><JournalEntriesList /></ProtectedRoute>} />
+              <Route path="/journal-entries/new" element={<ProtectedRoute perm="JOURNAL_POST"><JournalEntryFormPage /></ProtectedRoute>} />
+              <Route path="/cash/expenditures" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><CashManagementPage /></ProtectedRoute>} />
+              <Route path="/cash/reconciliation" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><BankReconciliationPage /></ProtectedRoute>} />
+              <Route path="/reports/vat" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><VatReportPage /></ProtectedRoute>} />
+              <Route path="/reports/profit-loss" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><ProfitLossPage /></ProtectedRoute>} />
+              <Route path="/reports/cash-flow" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><CashFlowPage /></ProtectedRoute>} />
+              <Route path="/reports/balance-sheet" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><BalanceSheetPage /></ProtectedRoute>} />
+              <Route path="/analytics" element={<ProtectedRoute perm="REPORT_VIEW"><AnalyticsPage /></ProtectedRoute>} />
             </Route>
           </Routes>
         </BrowserRouter>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, BookText } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
+import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
 import Select from '../../components/ui/Select'
 import Badge from '../../components/ui/Badge'
@@ -10,8 +11,10 @@ import { ErrorState, EmptyState } from '../../components/ui/ListStates'
 import { TablePagination } from '../../components/ui/Table'
 import TableSearchInput from '../../components/ui/TableSearchInput'
 import useDebouncedValue from '../../hooks/useDebouncedValue'
+import { useToast } from '../../components/ui/ToastProvider'
+import JournalEntryDrawer from './JournalEntryDrawer'
 
-const SOURCE_OPTIONS = ['MANUAL', 'SALE', 'PURCHASE', 'PAYMENT', 'ADJUSTMENT', 'SALES_RETURN', 'PURCHASE_RETURN']
+const SOURCE_OPTIONS = ['MANUAL', 'EXPENSE', 'SALE', 'PURCHASE', 'PAYMENT', 'ADJUSTMENT', 'SALES_RETURN', 'PURCHASE_RETURN', 'REVERSAL', 'CLOSING']
 const SOURCE_VARIANT = {
   MANUAL: 'navy',
   SALE: 'success',
@@ -20,10 +23,18 @@ const SOURCE_VARIANT = {
   ADJUSTMENT: 'danger',
   SALES_RETURN: 'orange',
   PURCHASE_RETURN: 'orange',
+  EXPENSE: 'neutral',
+  REVERSAL: 'danger',
+  CLOSING: 'navy',
 }
 
 export default function JournalEntriesList() {
   const navigate = useNavigate()
+  const { can } = useAuth()
+  const canPost = can('JOURNAL_POST')
+  const { showToast } = useToast()
+  const [openEntryId, setOpenEntryId] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   const [entries, setEntries] = useState([])
   const [totalElements, setTotalElements] = useState(0)
@@ -63,7 +74,7 @@ export default function JournalEntriesList() {
     return () => {
       cancelled = true
     }
-  }, [sourceFilter, debouncedSearch, page])
+  }, [sourceFilter, debouncedSearch, page, reloadKey])
 
   return (
     <div className="space-y-6">
@@ -72,9 +83,11 @@ export default function JournalEntriesList() {
           <h2 className="text-2xl font-bold text-navy-800">Journal Entries</h2>
           <p className="text-navy-400">Every double-entry posting — automatic from Sales/Purchasing, or manual for corrections and one-off transactions.</p>
         </div>
-        <Button onClick={() => navigate('/journal-entries/new')} className="w-full sm:w-auto">
-          <Plus size={16} /> New Manual Entry
-        </Button>
+        {canPost && (
+          <Button onClick={() => navigate('/journal-entries/new')} className="w-full sm:w-auto">
+            <Plus size={16} /> New Manual Entry
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -108,9 +121,12 @@ export default function JournalEntriesList() {
               entries.length > 0 && (
                 <tbody className="divide-y divide-navy-100">
                   {entries.map((e) => (
-                    <tr key={e.id} className="transition-colors duration-150 hover:bg-navy-50/50">
+                    <tr key={e.id} onClick={() => setOpenEntryId(e.id)} className="cursor-pointer transition-colors duration-150 hover:bg-navy-50/50">
                       <td className="px-4 py-3 text-navy-600">{e.entryDate}</td>
-                      <td className="px-4 py-3 font-medium text-navy-800">{e.description}</td>
+                      <td className="px-4 py-3 font-medium text-navy-800">
+                        {e.description}
+                        {e.reversedByEntryId && <Badge variant="danger" className="ml-2">Reversed</Badge>}
+                      </td>
                       <td className="px-4 py-3 text-navy-600">{e.reference || '—'}</td>
                       <td className="px-4 py-3">
                         <Badge variant={SOURCE_VARIANT[e.sourceType]}>{e.sourceType}</Badge>
@@ -130,7 +146,7 @@ export default function JournalEntriesList() {
               icon={BookText}
               title="No journal entries yet"
               description="Entries appear here automatically as sales complete and purchases are received, or you can create one manually."
-              action={<Button onClick={() => navigate('/journal-entries/new')}><Plus size={16} /> New Manual Entry</Button>}
+              action={canPost && <Button onClick={() => navigate('/journal-entries/new')}><Plus size={16} /> New Manual Entry</Button>}
             />
           )}
         </div>
@@ -139,6 +155,19 @@ export default function JournalEntriesList() {
           <TablePagination page={page} totalPages={totalPages} onPageChange={setPage} />
         )}
       </div>
+
+      <JournalEntryDrawer
+        entryId={openEntryId}
+        onClose={() => setOpenEntryId(null)}
+        onOpenEntry={setOpenEntryId}
+        onReversed={(reversal) => {
+          showToast(`Reversed by entry #${reversal.id}`, { type: 'success' })
+          setOpenEntryId(reversal.id)
+          setReloadKey((k) => k + 1)
+        }}
+        canPost={canPost}
+        sourceVariant={SOURCE_VARIANT}
+      />
     </div>
   )
 }

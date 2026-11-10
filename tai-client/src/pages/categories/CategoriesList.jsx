@@ -11,8 +11,8 @@ import CategoryModal from './CategoryModal'
 import { buildTree, getVisibleIds, getAllExpandableIds } from './categoryTree'
 
 export default function CategoriesList() {
-  const { hasRole } = useAuth()
-  const isAdmin = hasRole('ADMIN') || hasRole('MANAGER')
+  const { can } = useAuth()
+  const isAdmin = can('CATALOG_MANAGE')
   const { showToast } = useToast()
 
   const [categories, setCategories] = useState([])

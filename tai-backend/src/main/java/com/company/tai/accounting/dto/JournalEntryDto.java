@@ -18,5 +18,10 @@ public record JournalEntryDto(
         BigDecimal totalDebit,
         BigDecimal totalCredit,
         String createdByName,
-        Instant createdAt
+        Instant createdAt,
+        // Set on a REVERSAL: the entry it cancels. Set on a reversed entry: the reversal.
+        Long reversesEntryId,
+        Long reversedByEntryId,
+        // Whether POST /{id}/reverse would accept this entry (MANUAL/EXPENSE, not yet reversed).
+        boolean reversible
 ) {}

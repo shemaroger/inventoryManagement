@@ -16,17 +16,18 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/accounts")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
 public class AccountController {
 
     private final AccountService accountService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('ACCOUNTING_VIEW')")
     public ApiResponse<List<AccountDto>> listAll() {
         return ApiResponse.ok(accountService.listAll());
     }
 
     @GetMapping("/{id}/ledger")
+    @PreAuthorize("hasAuthority('ACCOUNTING_VIEW')")
     public ApiResponse<LedgerResponseDto> ledger(
             @PathVariable Long id,
             @RequestParam(required = false) LocalDate startDate,
@@ -36,31 +37,33 @@ public class AccountController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ACCOUNT_MANAGE')")
     public ApiResponse<AccountDto> create(@Valid @RequestBody AccountRequest request) {
         return ApiResponse.ok("Account created", accountService.create(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ACCOUNT_MANAGE')")
     public ApiResponse<AccountDto> update(@PathVariable Long id, @Valid @RequestBody AccountRequest request) {
         return ApiResponse.ok("Account updated", accountService.update(id, request));
     }
 
     @PatchMapping("/{id}/deactivate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ACCOUNT_MANAGE')")
     public ApiResponse<Void> deactivate(@PathVariable Long id) {
         accountService.deactivate(id);
         return ApiResponse.ok("Account deactivated", null);
     }
 
     @PatchMapping("/ledger-lines/{lineId}/reconcile")
+    @PreAuthorize("hasAuthority('CASH_MANAGE')")
     public ApiResponse<Void> reconcile(@PathVariable Long lineId) {
         accountService.setReconciled(lineId, true);
         return ApiResponse.ok("Marked reconciled", null);
     }
 
     @PatchMapping("/ledger-lines/{lineId}/unreconcile")
+    @PreAuthorize("hasAuthority('CASH_MANAGE')")
     public ApiResponse<Void> unreconcile(@PathVariable Long lineId) {
         accountService.setReconciled(lineId, false);
         return ApiResponse.ok("Marked unreconciled", null);

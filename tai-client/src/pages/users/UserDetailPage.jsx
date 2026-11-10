@@ -16,8 +16,8 @@ const ROLE_BADGE_VARIANT = {
 export default function UserDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { hasRole } = useAuth()
-  const canManage = hasRole('ADMIN')
+  const { can } = useAuth()
+  const canManage = can('USER_MANAGE')
 
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)

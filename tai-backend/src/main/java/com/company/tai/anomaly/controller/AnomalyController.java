@@ -21,13 +21,13 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/anomalies")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
 public class AnomalyController {
 
     private final AnomalyReviewService anomalyReviewService;
     private final AnomalyDetectionService anomalyDetectionService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('AUDIT_VIEW')")
     public ApiResponse<Page<AnomalyDto>> search(
             @RequestParam(required = false) AnomalyStatus status,
             @RequestParam(required = false) String severity,
@@ -39,6 +39,7 @@ public class AnomalyController {
     }
 
     @PatchMapping("/{id}/review")
+    @PreAuthorize("hasAuthority('AUDIT_VIEW')")
     public ApiResponse<AnomalyDto> review(@PathVariable Long id, @Valid @RequestBody AnomalyReviewRequest request) {
         return ApiResponse.ok("Anomaly updated", anomalyReviewService.review(id, request));
     }
@@ -46,6 +47,7 @@ public class AnomalyController {
     // Manual trigger, in addition to the nightly schedule — useful for admins who want to
     // check outside the nightly cycle, or to verify the feature during setup.
     @PostMapping("/detect")
+    @PreAuthorize("hasAuthority('AUDIT_VIEW')")
     public ApiResponse<DetectionRunResultDto> runDetection() {
         return ApiResponse.ok("Detection run complete", anomalyDetectionService.runDetection());
     }

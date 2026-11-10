@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Warehouse as WarehouseIcon, AlertTriangle, ArrowLeftRight, Boxes, TrendingDown, CalendarRange } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
@@ -12,6 +13,8 @@ import usePagedList from '../../hooks/usePagedList'
 import StockAdjustmentModal from './StockAdjustmentModal'
 import ForecastTab from './ForecastTab'
 import SeasonalTab from './SeasonalTab'
+import TransferTab from './TransferTab'
+import Tabs from '../../components/ui/Tabs'
 
 // Easy to retune: "watch" zone is the % above reorder level still worth flagging amber.
 const WATCH_ZONE_MULTIPLIER = 1.2
@@ -76,6 +79,8 @@ const LEVEL_BADGE_VARIANT = {
 }
 
 export default function StockPage() {
+  const { can } = useAuth()
+  const canAdjust = can('STOCK_ADJUST')
   const { showToast } = useToast()
   const [activeTab, setActiveTab] = useState('warehouse')
 
@@ -182,24 +187,7 @@ export default function StockPage() {
         <p className="text-navy-400">View and adjust inventory across warehouses.</p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-navy-100">
-        {TABS.map((tab) => {
-          const Icon = tab.icon
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors duration-150 ${
-                activeTab === tab.key
-                  ? 'border-orange-500 text-orange-600'
-                  : 'border-transparent text-navy-400 hover:text-navy-600'
-              }`}
-            >
-              <Icon size={16} /> {tab.label}
-            </button>
-          )
-        })}
-      </div>
+      <Tabs tabs={TABS} value={activeTab} onChange={setActiveTab} />
 
       {productsTruncated && (
         <div className="rounded-md border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-700">
@@ -233,9 +221,11 @@ export default function StockPage() {
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <TableSearchInput value={stockSearch} onChange={setStockSearch} placeholder="Search by product name or SKU…" className="sm:w-80" />
-                <Button onClick={openNewAdjustment} className="w-full px-4 py-1.5 text-sm sm:w-auto">
-                  Record Adjustment
-                </Button>
+                {canAdjust && (
+                  <Button onClick={openNewAdjustment} className="w-full px-4 py-1.5 text-sm sm:w-auto">
+                    Record Adjustment
+                  </Button>
+                )}
               </div>
 
               {stockError && <ErrorState message={stockError} />}
@@ -274,9 +264,11 @@ export default function StockPage() {
                                 </Badge>
                               </td>
                               <td className="px-4 py-3 text-right">
-                                <Button variant="secondary" onClick={() => openAdjustModal(item)} className="px-3 py-1.5 text-xs">
-                                  Adjust
-                                </Button>
+                                {canAdjust && (
+                                  <Button variant="secondary" onClick={() => openAdjustModal(item)} className="px-3 py-1.5 text-xs">
+                                    Adjust
+                                  </Button>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -310,9 +302,12 @@ export default function StockPage() {
       )}
 
       {activeTab === 'transfer' && (
-        <div className="rounded-lg border border-dashed border-navy-200 bg-white p-8 text-center text-sm text-navy-400">
-          Transfer tab coming next.
-        </div>
+        <TransferTab
+          products={productsForModal}
+          warehouses={warehouses}
+          canTransfer={canAdjust}
+          onTransferred={() => selectedWarehouseId != null && loadWarehouseStock(selectedWarehouseId)}
+        />
       )}
 
       {activeTab === 'forecast' && <ForecastTab products={productsForModal} />}

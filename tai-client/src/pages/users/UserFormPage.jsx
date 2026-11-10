@@ -9,7 +9,8 @@ import Select from '../../components/ui/Select'
 import { SkeletonRows } from '../../components/ui/Skeleton'
 import { ErrorState } from '../../components/ui/ListStates'
 
-const ROLE_OPTIONS = ['ADMIN', 'MANAGER', 'STAFF']
+// Used only if the roles list can't be loaded (e.g. the user lacks ROLE_MANAGE).
+const FALLBACK_ROLES = ['ADMIN', 'MANAGER', 'STOREKEEPER', 'SALESPERSON', 'ACCOUNTANT', 'STAFF'].map((name) => ({ name, description: '' }))
 
 const emptyForm = { fullName: '', email: '', phoneNumber: '', password: '', roleName: 'STAFF' }
 
@@ -25,6 +26,11 @@ export default function UserFormPage() {
   const [loadError, setLoadError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [userName, setUserName] = useState('')
+  const [roles, setRoles] = useState(FALLBACK_ROLES)
+
+  useEffect(() => {
+    axiosClient.get('/roles').then((res) => setRoles(res.data.data)).catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (!isEdit) return
@@ -146,13 +152,18 @@ export default function UserFormPage() {
                 error={errors.password}
               />
             )}
-            <Select label="Role" value={form.roleName} onChange={(e) => update('roleName', e.target.value)}>
-              {ROLE_OPTIONS.map((role) => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-            </Select>
+            <div className="space-y-1">
+              <Select label="Role" value={form.roleName} onChange={(e) => update('roleName', e.target.value)}>
+                {roles.map((role) => (
+                  <option key={role.name} value={role.name}>
+                    {role.name.charAt(0) + role.name.slice(1).toLowerCase()}
+                  </option>
+                ))}
+              </Select>
+              {roles.find((r) => r.name === form.roleName)?.description && (
+                <p className="text-xs text-navy-400">{roles.find((r) => r.name === form.roleName).description}</p>
+              )}
+            </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="ghost" type="button" onClick={() => navigate('/users')} disabled={saving}>

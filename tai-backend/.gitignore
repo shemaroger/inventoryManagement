@@ -34,3 +34,6 @@ build/
 
 ### Local secrets (mail credentials, etc.) ###
 application-local.yaml
+
+### Uploaded files (product images) — user data, not source ###
+uploads/

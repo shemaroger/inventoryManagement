@@ -7,6 +7,7 @@ import ProfitByCategoryReport from './ProfitByCategoryReport'
 import InventoryTurnoverReport from './InventoryTurnoverReport'
 import CustomerPerformanceReport from './CustomerPerformanceReport'
 import SupplierPerformanceReport from './SupplierPerformanceReport'
+import Tabs from '../../components/ui/Tabs'
 
 function firstOfMonth() {
   const d = new Date()
@@ -41,29 +42,13 @@ export default function AnalyticsPage() {
         <Input label="End date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-44" />
       </div>
 
-      <div className="flex flex-wrap gap-1 border-b border-navy-100">
-        {TABS.map((tab) => {
-          const Icon = tab.icon
-          const active = tab.key === activeTab
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors duration-150 ${
-                active
-                  ? 'border-orange-500 text-orange-600'
-                  : 'border-transparent text-navy-400 hover:text-navy-600'
-              }`}
-            >
-              <Icon size={15} />
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
+      <Tabs tabs={TABS} value={activeTab} onChange={setActiveTab} iconSize={15} />
 
-      {ActiveComponent && <ActiveComponent startDate={startDate} endDate={endDate} />}
+      {ActiveComponent && (
+        <div key={activeTab} className="animate-tai-fade-in-up">
+          <ActiveComponent startDate={startDate} endDate={endDate} />
+        </div>
+      )}
     </div>
   )
 }

@@ -1,0 +1,5 @@
+.env
+tai-backend/target/
+tai-backend/uploads/
+tai-client/node_modules/
+tai-client/dist/

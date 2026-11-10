@@ -38,4 +38,9 @@ public class Customer {
     @Column(name = "is_active")
     @Builder.Default
     private boolean active = true;
+
+    // Optimistic lock: currentBalance is changed by sales, payments and returns; a concurrent second
+    // write fails (409) instead of silently overwriting the first.
+    @Version
+    private Long version;
 }

@@ -94,13 +94,12 @@ class PurchasingIntegrationTest {
         userRepository.findByEmail(STAFF_EMAIL).ifPresent(u -> { u.setActive(false); userRepository.save(u); });
     }
 
-    private String register(String email, String role) throws Exception {
+    // Registration only creates the account (as STAFF); callers set the real role and then log in.
+    private void register(String email, String role) throws Exception {
         String body = "{\"fullName\":\"E2E\",\"email\":\"" + email + "\",\"password\":\"Passw0rd1\",\"roleName\":\"" + role + "\"}";
-        String response = mockMvc.perform(post("/api/auth/register")
+        mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(response).at("/data/accessToken").asText();
+                .andExpect(status().isOk());
     }
 
     private String login(String email, String password) throws Exception {
@@ -130,7 +129,13 @@ class PurchasingIntegrationTest {
         // domain), so an ADMIN test account has to be promoted afterwards via the repository —
         // mirrors AuthUserSecurityIntegrationTest.promoteAdminAccountToAdminRole().
         register(ADMIN_EMAIL, "ADMIN");
-        staffToken = register(STAFF_EMAIL, "STAFF");
+        register(STAFF_EMAIL, "STAFF");
+        // Receiving goods is storekeeper work; plain STAFF is view-only. The JWT filter reloads the
+        // user on every request, so the token issued above picks up the new role straight away.
+        User staff = userRepository.findByEmail(STAFF_EMAIL).orElseThrow();
+        staff.setRoles(new java.util.HashSet<>(java.util.Set.of(roleRepository.findByName("STOREKEEPER").orElseThrow())));
+        userRepository.save(staff);
+        staffToken = login(STAFF_EMAIL, "Passw0rd1");
 
         User admin = userRepository.findByEmail(ADMIN_EMAIL).orElseThrow();
         Role adminRole = roleRepository.findByName("ADMIN").orElseThrow();

@@ -21,6 +21,7 @@ public class PurchaseReturnController {
     private final PurchaseReturnService purchaseReturnService;
 
     @GetMapping("/purchase-returns")
+    @PreAuthorize("hasAuthority('PURCHASE_VIEW')")
     public ApiResponse<Page<PurchaseReturnDto>> search(
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
@@ -29,18 +30,20 @@ public class PurchaseReturnController {
     }
 
     @GetMapping("/purchase-returns/{id}")
+    @PreAuthorize("hasAuthority('PURCHASE_VIEW')")
     public ApiResponse<PurchaseReturnDto> getById(@PathVariable Long id) {
         return ApiResponse.ok(purchaseReturnService.getById(id));
     }
 
     @GetMapping("/purchase-orders/{poId}/returns")
+    @PreAuthorize("hasAuthority('PURCHASE_VIEW')")
     public ApiResponse<List<PurchaseReturnDto>> listForPurchaseOrder(@PathVariable Long poId) {
         return ApiResponse.ok(purchaseReturnService.listForPurchaseOrder(poId));
     }
 
     // Same roles as receiving the PO in the first place.
     @PostMapping("/purchase-orders/{poId}/returns")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','STAFF')")
+    @PreAuthorize("hasAuthority('RETURN_PROCESS')")
     public ApiResponse<PurchaseReturnDto> create(@PathVariable Long poId, @Valid @RequestBody CreatePurchaseReturnRequest request) {
         PurchaseReturnDto created = purchaseReturnService.create(poId, request);
         return ApiResponse.ok("Supplier return " + created.returnNumber() + " recorded", created);

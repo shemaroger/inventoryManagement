@@ -16,12 +16,12 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/cash")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
 public class CashController {
 
     private final JournalService journalService;
 
     @GetMapping("/expenditures")
+    @PreAuthorize("hasAuthority('ACCOUNTING_VIEW')")
     public ApiResponse<Page<JournalEntryDto>> listExpenditures(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
@@ -30,6 +30,7 @@ public class CashController {
     }
 
     @PostMapping("/expenditures")
+    @PreAuthorize("hasAuthority('CASH_MANAGE')")
     public ApiResponse<JournalEntryDto> recordExpenditure(@Valid @RequestBody CashExpenditureRequest request) {
         return ApiResponse.ok("Cash expenditure recorded", journalService.postCashExpenditure(request));
     }

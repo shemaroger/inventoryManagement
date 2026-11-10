@@ -13,7 +13,6 @@ import com.company.tai.reorder.repository.ReorderSuggestionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,14 +57,7 @@ public class ReorderEvaluationService {
         this.reorderLevelMultiplier = BigDecimal.valueOf(reorderLevelMultiplier);
     }
 
-    // Interval configurable via app.reorder.schedule-cron in application.yaml — default every 6 hours.
-    @Scheduled(cron = "${app.reorder.schedule-cron:0 0 */6 * * *}")
-    public void runScheduledEvaluation() {
-        var result = runEvaluation();
-        log.info("Reorder evaluation: {} evaluated, {} created, {} updated, {} auto-resolved",
-                result.evaluated(), result.created(), result.updated(), result.resolved());
-    }
-
+    // Scheduled by ReorderScheduler (every 6 hours by default), and on demand via POST /refresh.
     @Transactional
     public ReorderRefreshResultDto runEvaluation() {
         int evaluated = 0, created = 0, updated = 0, resolved = 0;
@@ -76,61 +68,88 @@ public class ReorderEvaluationService {
                 .toList();
 
         for (Product product : activeProducts) {
-            List<StockItem> stockItems = stockItemRepository.findByProductId(product.getId());
-            for (StockItem item : stockItems) {
+            for (StockItem item : stockItemRepository.findByProductId(product.getId())) {
                 evaluated++;
-                var existing = reorderSuggestionRepository.findByProductIdAndWarehouseIdAndStatus(
-                        product.getId(), item.getWarehouse().getId(), ReorderSuggestionStatus.OPEN);
-
-                boolean isLow = item.getQuantity().compareTo(product.getReorderLevel()) <= 0;
-
-                if (!isLow) {
-                    if (existing.isPresent()) {
-                        // Stock recovered before anyone acted on it (e.g. a manual reorder
-                        // outside the system) — don't leave a stale suggestion open.
-                        ReorderSuggestion suggestion = existing.get();
-                        suggestion.setStatus(ReorderSuggestionStatus.RESOLVED);
-                        suggestion.setResolvedAt(Instant.now());
-                        resolved++;
-                    }
-                    continue;
-                }
-
-                ForecastDto forecast = safeForecast(product.getId());
-                boolean hasUsableTrend = forecast != null
-                        && !"insufficient_data".equals(forecast.confidence())
-                        && forecast.avgDailyConsumption() != null
-                        && forecast.avgDailyConsumption().compareTo(BigDecimal.ZERO) > 0;
-
-                BigDecimal suggestedQuantity = computeSuggestedQuantity(product, item, forecast, hasUsableTrend);
-                BigDecimal urgencyScore = computeUrgencyScore(product, item, forecast, hasUsableTrend);
-
-                if (existing.isPresent()) {
-                    ReorderSuggestion suggestion = existing.get();
-                    suggestion.setCurrentQuantity(item.getQuantity());
-                    suggestion.setReorderLevel(product.getReorderLevel());
-                    suggestion.setSuggestedQuantity(suggestedQuantity);
-                    suggestion.setUrgencyScore(urgencyScore);
-                    suggestion.setProjectedStockoutDate(hasUsableTrend ? forecast.projectedStockoutDate() : null);
-                    updated++;
-                } else {
-                    ReorderSuggestion suggestion = ReorderSuggestion.builder()
-                            .product(product)
-                            .warehouse(item.getWarehouse())
-                            .currentQuantity(item.getQuantity())
-                            .reorderLevel(product.getReorderLevel())
-                            .suggestedQuantity(suggestedQuantity)
-                            .urgencyScore(urgencyScore)
-                            .projectedStockoutDate(hasUsableTrend ? forecast.projectedStockoutDate() : null)
-                            .status(ReorderSuggestionStatus.OPEN)
-                            .build();
-                    reorderSuggestionRepository.save(suggestion);
-                    created++;
+                switch (evaluate(product, item)) {
+                    case CREATED -> created++;
+                    case UPDATED -> updated++;
+                    case RESOLVED -> resolved++;
+                    case NONE -> { }
                 }
             }
         }
 
         return new ReorderRefreshResultDto(evaluated, created, updated, resolved);
+    }
+
+    /**
+     * Re-checks a single product in a single warehouse — called by ReorderAutomation right after
+     * that stock changes, so a product that runs low is picked up immediately rather than at the
+     * next scheduled run.
+     */
+    @Transactional
+    public Outcome evaluateOne(Long productId, Long warehouseId) {
+        Product product = productRepository.findById(productId).orElse(null);
+        if (product == null || !product.isActive()
+                || product.getReorderLevel() == null || product.getReorderLevel().compareTo(BigDecimal.ZERO) <= 0) {
+            return Outcome.NONE;
+        }
+        return stockItemRepository.findByProductIdAndWarehouseId(productId, warehouseId)
+                .map(item -> evaluate(product, item))
+                .orElse(Outcome.NONE);
+    }
+
+    public enum Outcome { CREATED, UPDATED, RESOLVED, NONE }
+
+    private Outcome evaluate(Product product, StockItem item) {
+        var existing = reorderSuggestionRepository.findByProductIdAndWarehouseIdAndStatus(
+                product.getId(), item.getWarehouse().getId(), ReorderSuggestionStatus.OPEN);
+
+        boolean isLow = item.getQuantity().compareTo(product.getReorderLevel()) <= 0;
+
+        if (!isLow) {
+            if (existing.isPresent()) {
+                // Stock recovered before anyone acted on it (e.g. a manual reorder
+                // outside the system) — don't leave a stale suggestion open.
+                ReorderSuggestion suggestion = existing.get();
+                suggestion.setStatus(ReorderSuggestionStatus.RESOLVED);
+                suggestion.setResolvedAt(Instant.now());
+                return Outcome.RESOLVED;
+            }
+            return Outcome.NONE;
+        }
+
+        ForecastDto forecast = safeForecast(product.getId());
+        boolean hasUsableTrend = forecast != null
+                && !"insufficient_data".equals(forecast.confidence())
+                && forecast.avgDailyConsumption() != null
+                && forecast.avgDailyConsumption().compareTo(BigDecimal.ZERO) > 0;
+
+        BigDecimal suggestedQuantity = computeSuggestedQuantity(product, item, forecast, hasUsableTrend);
+        BigDecimal urgencyScore = computeUrgencyScore(product, item, forecast, hasUsableTrend);
+
+        if (existing.isPresent()) {
+            ReorderSuggestion suggestion = existing.get();
+            suggestion.setCurrentQuantity(item.getQuantity());
+            suggestion.setReorderLevel(product.getReorderLevel());
+            suggestion.setSuggestedQuantity(suggestedQuantity);
+            suggestion.setUrgencyScore(urgencyScore);
+            suggestion.setProjectedStockoutDate(hasUsableTrend ? forecast.projectedStockoutDate() : null);
+            return Outcome.UPDATED;
+        } else {
+            ReorderSuggestion suggestion = ReorderSuggestion.builder()
+                    .product(product)
+                    .warehouse(item.getWarehouse())
+                    .currentQuantity(item.getQuantity())
+                    .reorderLevel(product.getReorderLevel())
+                    .suggestedQuantity(suggestedQuantity)
+                    .urgencyScore(urgencyScore)
+                    .projectedStockoutDate(hasUsableTrend ? forecast.projectedStockoutDate() : null)
+                    .status(ReorderSuggestionStatus.OPEN)
+                    .build();
+            reorderSuggestionRepository.save(suggestion);
+            return Outcome.CREATED;
+        }
     }
 
     private ForecastDto safeForecast(Long productId) {

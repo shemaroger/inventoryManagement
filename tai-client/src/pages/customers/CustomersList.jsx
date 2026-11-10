@@ -16,9 +16,9 @@ import CustomerModal from './CustomerModal'
 import DeleteCustomerModal from './DeleteCustomerModal'
 
 export default function CustomersList() {
-  const { hasRole } = useAuth()
-  const canEdit = hasRole('ADMIN') || hasRole('MANAGER')
-  const canDeactivate = hasRole('ADMIN')
+  const { can } = useAuth()
+  const canEdit = can('CUSTOMER_MANAGE')
+  const canDeactivate = can('CUSTOMER_MANAGE')
   const { showToast } = useToast()
   const navigate = useNavigate()
 

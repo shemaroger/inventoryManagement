@@ -19,24 +19,25 @@ public class BrandController {
     private final BrandService brandService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<List<BrandDto>> listAll() {
         return ApiResponse.ok(brandService.listAll());
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('CATALOG_MANAGE')")
     public ApiResponse<BrandDto> create(@Valid @RequestBody BrandRequest request) {
         return ApiResponse.ok("Brand created", brandService.create(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('CATALOG_MANAGE')")
     public ApiResponse<BrandDto> update(@PathVariable Long id, @Valid @RequestBody BrandRequest request) {
         return ApiResponse.ok("Brand updated", brandService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('CATALOG_MANAGE')")
     public ApiResponse<Void> delete(@PathVariable Long id) {
         brandService.delete(id);
         return ApiResponse.ok("Brand deleted", null);

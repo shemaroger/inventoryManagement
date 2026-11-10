@@ -15,6 +15,7 @@ import com.company.tai.inventory.repository.WarehouseRepository;
 import com.company.tai.inventory.service.StockService;
 import com.company.tai.sales.dto.*;
 import com.company.tai.sales.entity.*;
+import com.company.tai.sales.repository.SalePaymentRepository;
 import com.company.tai.sales.repository.SaleRepository;
 import com.company.tai.user.entity.User;
 import com.company.tai.user.repository.UserRepository;
@@ -43,6 +44,7 @@ public class SaleService {
     private final UserRepository userRepository;
     private final JournalService journalService;
     private final DocumentNumberService documentNumberService;
+    private final SalePaymentRepository salePaymentRepository;
 
     // Both reads need @Transactional: same open-in-view=false / lazy-collection reasoning as
     // PurchaseOrderService.search()/getById() — toDto() touches sale.getLines() after the
@@ -76,8 +78,58 @@ public class SaleService {
         for (SaleLineRequest lineReq : request.lines()) {
             sale.getLines().add(buildLine(sale, lineReq));
         }
+        applyDeposit(sale, request);
 
         return toDto(saleRepository.save(sale));
+    }
+
+    // Nothing has moved yet for a quotation or a confirmed sale, so everything can still change:
+    // customer, warehouse, payment terms and lines. Once COMPLETED, use a return or a reversal.
+    @Transactional
+    public SaleDto update(Long id, CreateSaleRequest request) {
+        Sale sale = findForUpdateOrThrow(id);
+        if (sale.getStatus() != SaleStatus.QUOTATION && sale.getStatus() != SaleStatus.CONFIRMED) {
+            throw new BusinessRuleException("Only a quotation or a confirmed sale can be edited (Sale #" + id + " is "
+                    + sale.getStatus() + ") — use a return or a reversal for a completed sale");
+        }
+        Warehouse warehouse = warehouseRepository.findById(request.warehouseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Warehouse not found with id: " + request.warehouseId()));
+
+        sale.setCustomer(customerService.findOrThrow(request.customerId()));
+        sale.setWarehouse(warehouse);
+        sale.setPaymentType(request.paymentType());
+        if (request.saleDate() != null) sale.setSaleDate(request.saleDate());
+        sale.setNotes(request.notes());
+        sale.getLines().clear();
+        for (SaleLineRequest lineReq : request.lines()) {
+            sale.getLines().add(buildLine(sale, lineReq));
+        }
+        applyDeposit(sale, request);
+        return toDto(saleRepository.save(sale));
+    }
+
+    // Partial payment rules: only on credit terms, with a method, and less than the total
+    // (paying everything is a cash sale).
+    private void applyDeposit(Sale sale, CreateSaleRequest request) {
+        BigDecimal deposit = request.depositAmount() == null ? BigDecimal.ZERO : request.depositAmount().setScale(2, java.math.RoundingMode.HALF_UP);
+        if (deposit.signum() == 0) {
+            sale.setDepositAmount(BigDecimal.ZERO);
+            sale.setDepositMethod(null);
+            return;
+        }
+        if (request.paymentType() != PaymentType.CREDIT) {
+            throw new BusinessRuleException("A partial payment only applies to credit sales — a cash sale is paid in full");
+        }
+        if (request.depositMethod() == null) {
+            throw new BusinessRuleException("Choose how the partial payment is made (cash, mobile money or bank transfer)");
+        }
+        BigDecimal total = grandTotal(sale);
+        if (deposit.compareTo(total) >= 0) {
+            throw new BusinessRuleException("The amount paid now (" + deposit + ") must be less than the sale total of " + total
+                    + " — if the customer pays everything, make it a cash sale");
+        }
+        sale.setDepositAmount(deposit);
+        sale.setDepositMethod(request.depositMethod());
     }
 
     private SaleLine buildLine(Sale sale, SaleLineRequest lineReq) {
@@ -100,7 +152,7 @@ public class SaleService {
     // actually touches StockService.
     @Transactional
     public ConfirmSaleResult confirm(Long id) {
-        Sale sale = findOrThrow(id);
+        Sale sale = findForUpdateOrThrow(id);
         if (sale.getStatus() != SaleStatus.QUOTATION) {
             throw new BusinessRuleException("Only a QUOTATION can be confirmed (current status: " + sale.getStatus() + ")");
         }
@@ -126,24 +178,25 @@ public class SaleService {
     // else, so this arithmetic stays in one place per the original spec.
     @Transactional
     public SaleDto complete(Long id, boolean override) {
-        Sale sale = findOrThrow(id);
+        Sale sale = findForUpdateOrThrow(id);
         if (sale.getStatus() != SaleStatus.CONFIRMED) {
             throw new BusinessRuleException("Only a CONFIRMED sale can be completed (current status: " + sale.getStatus() + ")");
         }
 
-        if (override && !currentUserIsAdmin()) {
-            throw new BusinessRuleException("Only an ADMIN can override the credit limit check");
+        if (override && !currentUserCanOverrideCreditLimit()) {
+            throw new BusinessRuleException("You don't have permission to override the credit limit check (SALE_CREDIT_OVERRIDE)");
         }
 
         if (sale.getPaymentType() == PaymentType.CREDIT && !override) {
             Customer customer = sale.getCustomer();
             BigDecimal available = customer.getCreditLimit().subtract(customer.getCurrentBalance());
-            BigDecimal total = grandTotal(sale);
+            // Only the part not paid straight away goes on the customer's account.
+            BigDecimal total = grandTotal(sale).subtract(sale.getDepositAmount());
             if (total.compareTo(available) > 0) {
                 throw new BusinessRuleException(
-                        "Sale total " + total + " (including VAT) exceeds " + customer.getName() + "'s remaining credit limit of "
+                        "Amount going on account " + total + " (including VAT) exceeds " + customer.getName() + "'s remaining credit limit of "
                                 + available + " (limit " + customer.getCreditLimit() + ", currently owing "
-                                + customer.getCurrentBalance() + "). Pass override=true as an admin to proceed anyway.");
+                                + customer.getCurrentBalance() + "). Someone with credit-override permission can pass override=true to proceed anyway.");
             }
         }
 
@@ -177,12 +230,29 @@ public class SaleService {
         // (e.g. a missing system account) rolls back the whole completion rather than leaving
         // stock moved with no matching accounting entry.
         journalService.postSaleEntry(sale);
+        recordDeposit(sale);
         return toDto(sale);
+    }
+
+    // The partial payment taken with the sale, recorded like any other payment so it shows on the
+    // invoice, the customer statement and in Cash/Bank — and reduces what the customer owes.
+    private void recordDeposit(Sale sale) {
+        if (sale.getPaymentType() != PaymentType.CREDIT || sale.getDepositAmount().signum() <= 0) return;
+        SalePayment payment = salePaymentRepository.save(SalePayment.builder()
+                .sale(sale)
+                .amount(sale.getDepositAmount())
+                .paymentDate(sale.getInvoiceDate())
+                .paymentMethod(sale.getDepositMethod() != null ? sale.getDepositMethod() : SalePaymentMethod.CASH)
+                .notes("Partial payment with " + sale.getInvoiceNumber())
+                .build());
+        Customer customer = sale.getCustomer();
+        customer.setCurrentBalance(customer.getCurrentBalance().subtract(payment.getAmount()));
+        journalService.postSalePaymentEntry(payment);
     }
 
     @Transactional
     public SaleDto cancel(Long id) {
-        Sale sale = findOrThrow(id);
+        Sale sale = findForUpdateOrThrow(id);
         if (sale.getStatus() != SaleStatus.QUOTATION && sale.getStatus() != SaleStatus.CONFIRMED) {
             throw new BusinessRuleException(
                     "Cannot cancel a sale with status " + sale.getStatus() + " — a completed sale requires a return, not a cancel");
@@ -215,6 +285,12 @@ public class SaleService {
                 .multiply(BigDecimal.ONE.subtract(line.getDiscountPercent().divide(BigDecimal.valueOf(100))));
     }
 
+    // Locked: status transitions must not interleave (e.g. two clicks on Complete moving stock twice).
+    private Sale findForUpdateOrThrow(Long id) {
+        return saleRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Sale not found with id: " + id));
+    }
+
     Sale findOrThrow(Long id) {
         return saleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Sale not found with id: " + id));
@@ -225,9 +301,9 @@ public class SaleService {
         return userRepository.findByEmail(email).orElse(null);
     }
 
-    private boolean currentUserIsAdmin() {
+    private boolean currentUserCanOverrideCreditLimit() {
         return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+                .anyMatch(a -> a.getAuthority().equals("SALE_CREDIT_OVERRIDE"));
     }
 
     SaleDto toDto(Sale sale) {
@@ -246,7 +322,7 @@ public class SaleService {
                 sale.getCustomer().getId(), sale.getCustomer().getName(),
                 sale.getWarehouse().getId(), sale.getWarehouse().getName(),
                 sale.getStatus(), sale.getPaymentType(), sale.getSaleDate(), lineDtos,
-                subtotal, vatAmount, subtotal.add(vatAmount), sale.getNotes(),
+                subtotal, vatAmount, subtotal.add(vatAmount), sale.getDepositAmount(), sale.getDepositMethod(), sale.getNotes(),
                 sale.getCreatedBy() != null ? sale.getCreatedBy().getFullName() : null,
                 sale.getCreatedAt(), sale.getUpdatedAt()
         );

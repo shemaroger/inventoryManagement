@@ -3,7 +3,7 @@ package com.company.tai.reorder.controller;
 import com.company.tai.common.dto.ApiResponse;
 import com.company.tai.reorder.dto.*;
 import com.company.tai.reorder.entity.ReorderSuggestionStatus;
-import com.company.tai.reorder.service.ReorderEvaluationService;
+import com.company.tai.reorder.service.ReorderAutomation;
 import com.company.tai.reorder.service.ReorderSuggestionService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,9 +21,10 @@ import java.util.Map;
 public class ReorderSuggestionController {
 
     private final ReorderSuggestionService reorderSuggestionService;
-    private final ReorderEvaluationService reorderEvaluationService;
+    private final ReorderAutomation reorderAutomation;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<Page<ReorderSuggestionDto>> search(
             @RequestParam(required = false) ReorderSuggestionStatus status,
             @RequestParam(required = false) Long warehouseId,
@@ -35,6 +36,7 @@ public class ReorderSuggestionController {
     }
 
     @GetMapping("/summary")
+    @PreAuthorize("hasAuthority('PRODUCT_VIEW')")
     public ApiResponse<Map<String, Object>> summary() {
         return ApiResponse.ok(Map.of(
                 "openCount", reorderSuggestionService.countOpen(),
@@ -43,21 +45,21 @@ public class ReorderSuggestionController {
     }
 
     @PatchMapping("/{id}/dismiss")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<ReorderSuggestionDto> dismiss(@PathVariable Long id, @RequestBody(required = false) DismissSuggestionRequest request) {
         DismissSuggestionRequest effective = request != null ? request : new DismissSuggestionRequest(null);
         return ApiResponse.ok("Suggestion dismissed", reorderSuggestionService.dismiss(id, effective));
     }
 
     @PostMapping("/{id}/create-po")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<ReorderSuggestionDto> createPurchaseOrder(@PathVariable Long id, @Valid @RequestBody CreatePoFromSuggestionRequest request) {
         return ApiResponse.ok("Purchase order created", reorderSuggestionService.createPurchaseOrder(id, request));
     }
 
     @PostMapping("/refresh")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAuthority('PURCHASE_MANAGE')")
     public ApiResponse<ReorderRefreshResultDto> refresh() {
-        return ApiResponse.ok("Reorder evaluation complete", reorderEvaluationService.runEvaluation());
+        return ApiResponse.ok("Reorder evaluation complete", reorderAutomation.evaluateAllNow());
     }
 }

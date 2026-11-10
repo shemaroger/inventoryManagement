@@ -1,5 +1,5 @@
 export default function Skeleton({ className = '' }) {
-  return <div className={`animate-pulse rounded bg-navy-100 ${className}`} aria-hidden="true" />
+  return <div className={`tai-shimmer rounded ${className}`} aria-hidden="true" />
 }
 
 export function SkeletonRows({ rows = 5, columns = 4 }) {

@@ -24,8 +24,8 @@ const ROLE_BADGE_VARIANT = {
 }
 
 export default function UsersList() {
-  const { hasRole } = useAuth()
-  const canManage = hasRole('ADMIN')
+  const { can } = useAuth()
+  const canManage = can('USER_MANAGE')
   const { showToast } = useToast()
   const navigate = useNavigate()
 

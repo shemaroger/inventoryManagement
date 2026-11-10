@@ -122,6 +122,12 @@
 						<!-- Lets integration tests read the OTP straight off the /login response
 						     instead of needing a real inbox; never enabled outside test runs. -->
 						<app.otp.debug-expose-code>true</app.otp.debug-expose-code>
+						<!-- Test classes create their users through public sign-up. -->
+						<app.auth.self-registration-enabled>true</app.auth.self-registration-enabled>
+						<!-- Never send real email from tests (they log in hundreds of fake users). -->
+						<app.mail.enabled>false</app.mail.enabled>
+						<!-- Tests that count stock requests must not see background ones; RestockAutomationIntegrationTest turns it back on. -->
+						<app.reorder.realtime-enabled>false</app.reorder.realtime-enabled>
 					</systemPropertyVariables>
 				</configuration>
 			</plugin>

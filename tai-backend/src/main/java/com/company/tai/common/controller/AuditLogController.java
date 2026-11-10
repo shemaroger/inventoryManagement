@@ -21,7 +21,6 @@ import java.util.Set;
 @RestController
 @RequestMapping("/api/audit-log")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
 public class AuditLogController {
 
     private static final Set<String> SORTABLE_FIELDS = Set.of("createdAt", "action", "targetType", "actorId");
@@ -29,6 +28,7 @@ public class AuditLogController {
     private final AuditLogQueryService auditLogQueryService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('AUDIT_VIEW')")
     public ApiResponse<Page<AuditLogDto>> search(
             @RequestParam(required = false) Long actorId,
             @RequestParam(required = false) String action,
@@ -48,11 +48,13 @@ public class AuditLogController {
     }
 
     @GetMapping("/target-types")
+    @PreAuthorize("hasAuthority('AUDIT_VIEW')")
     public ApiResponse<List<String>> targetTypes() {
         return ApiResponse.ok(auditLogQueryService.listTargetTypes());
     }
 
     @GetMapping("/actions")
+    @PreAuthorize("hasAuthority('AUDIT_VIEW')")
     public ApiResponse<List<String>> actions() {
         return ApiResponse.ok(auditLogQueryService.listActions());
     }
