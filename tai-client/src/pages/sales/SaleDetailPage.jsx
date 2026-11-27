@@ -16,6 +16,13 @@ import ReturnsTable from '../returns/ReturnsTable'
 import { refundOptions, returnedByLine } from '../returns/returnLabels'
 import { downloadCreditNotePdf } from '../returns/returnNotePdf'
 
+// "500.00 by mobile money to MTN MoMo · 0788… + 680.00 in cash"
+function splitText(parts) {
+  return parts
+    .map((p) => `${Number(p.amount).toFixed(2)} ${p.method === 'CASH' ? 'in cash' : `by ${METHOD_LABEL[p.method]}`}${p.accountLabel ? ` to ${p.accountLabel}` : ''}`)
+    .join(' + ')
+}
+
 export default function SaleDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -63,6 +70,8 @@ export default function SaleDetailPage() {
 
   useEffect(() => {
     load()
+    // Reload when the sale id changes; load() is redefined each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
   async function handleConfirm() {
@@ -223,7 +232,12 @@ export default function SaleDetailPage() {
             <Badge variant={SALE_STATUS_VARIANT[sale.status]}>{SALE_STATUS_LABEL[sale.status]}</Badge>
             <Badge variant={PAYMENT_TYPE_VARIANT[paymentKind(sale)]}>{PAYMENT_TYPE_LABEL[paymentKind(sale)]}</Badge>
           </div>
-          <p className="text-navy-400">{sale.customerName} · {sale.warehouseName} · {sale.saleDate}</p>
+          <p className="text-navy-400">
+            {sale.customerName} · {sale.warehouseName} · {sale.saleDate}
+            {sale.paymentType === 'CASH' && sale.paidWith?.length > 1 && ` · paid ${splitText(sale.paidWith)}`}
+            {sale.paymentType === 'CASH' && !(sale.paidWith?.length > 1) && sale.depositMethod && ` · paid by ${METHOD_LABEL[sale.depositMethod]}`}
+            {sale.paymentType === 'CASH' && !(sale.paidWith?.length > 1) && sale.depositAccountLabel && ` to ${sale.depositAccountLabel}`}
+          </p>
           {sale.invoiceNumber && (
             <p className="mt-1 text-sm text-navy-500">
               Invoice <span className="font-medium text-navy-700">{sale.invoiceNumber}</span> · issued {sale.invoiceDate}
@@ -284,8 +298,14 @@ export default function SaleDetailPage() {
         <div className="flex items-start gap-2 rounded-md border border-navy-200 bg-navy-50 px-4 py-3 text-sm text-navy-700">
           <Wallet size={14} className="mt-0.5 shrink-0 text-orange-600" />
           <p>
-            Partial payment: <span className="font-semibold">{Number(sale.depositAmount).toFixed(2)}</span> paid now by{' '}
-            {METHOD_LABEL[sale.depositMethod] || 'cash'}, and{' '}
+            Partial payment: <span className="font-semibold">{Number(sale.depositAmount).toFixed(2)}</span> paid now
+            {sale.paidWith?.length > 1 ? ` (${splitText(sale.paidWith)})` : (
+              <>
+                {' '}by {METHOD_LABEL[sale.depositMethod] || 'cash'}
+                {sale.depositAccountLabel && ` to ${sale.depositAccountLabel}`}
+              </>
+            )}
+            , and{' '}
             <span className="font-semibold">{(Number(sale.totalAmount) - Number(sale.depositAmount)).toFixed(2)}</span> on the
             customer's account. It is recorded as received when the sale is completed.
           </p>
@@ -411,7 +431,8 @@ export default function SaleDetailPage() {
               {payments.map((p) => (
                 <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
                   <div className="min-w-0">
-                    <p className="text-navy-700">{p.paymentDate} · {p.paymentMethod}</p>
+                    <p className="text-navy-700">{p.paymentDate} · {METHOD_LABEL[p.paymentMethod] || p.paymentMethod}</p>
+                    {p.accountLabel && <p className="text-xs text-navy-500">to {p.accountLabel}</p>}
                     {p.notes && <p className="text-xs text-navy-400">{p.notes}</p>}
                   </div>
                   <p className="shrink-0 tabular-nums font-medium text-navy-800">{Number(p.amount).toFixed(2)}</p>
@@ -432,7 +453,10 @@ export default function SaleDetailPage() {
                 {payments.map((p) => (
                   <tr key={p.id}>
                     <td className="px-4 py-3 text-navy-600">{p.paymentDate}</td>
-                    <td className="px-4 py-3 text-navy-600">{p.paymentMethod}</td>
+                    <td className="px-4 py-3 text-navy-600">
+                      <span className="capitalize">{METHOD_LABEL[p.paymentMethod] || p.paymentMethod}</span>
+                      {p.accountLabel && <span className="block text-xs text-navy-400">to {p.accountLabel}</span>}
+                    </td>
                     <td className="px-4 py-3 text-navy-600">{p.notes || '—'}</td>
                     <td className="px-4 py-3 text-right tabular-nums font-medium text-navy-800">{Number(p.amount).toFixed(2)}</td>
                   </tr>

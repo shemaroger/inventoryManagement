@@ -46,10 +46,20 @@ public class Sale {
     @Builder.Default
     private List<SaleLine> lines = new ArrayList<>();
 
+    // How the money paid now is split across methods (see SalePaidWith). Empty for a plain
+    // credit sale, and for cash sales recorded before split payments existed.
+    @OneToMany(mappedBy = "sale", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
+    @Builder.Default
+    private List<SalePaidWith> paidWith = new ArrayList<>();
+
     private String notes;
 
     // Partial payment (CREDIT sales only): paid straight away, recorded as a SalePayment when the
     // sale is completed. Zero for a plain credit sale.
+    // depositMethod is how the money paid at the time of sale arrives: the partial payment of a
+    // CREDIT sale, or the full amount of a CASH sale (cash, mobile money or bank transfer — it
+    // decides whether the sale is booked to Cash or Bank).
     @Column(name = "deposit_amount", nullable = false)
     @Builder.Default
     private BigDecimal depositAmount = BigDecimal.ZERO;
@@ -57,6 +67,11 @@ public class Sale {
     @Enumerated(EnumType.STRING)
     @Column(name = "deposit_method", length = 20)
     private SalePaymentMethod depositMethod;
+
+    // Which mobile money number or bank account received that money (none for cash).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deposit_account_id")
+    private com.company.tai.company.entity.PaymentAccount depositAccount;
 
     // Assigned once, when the sale is COMPLETED — quotations and confirmed sales have no invoice.
     @Column(name = "invoice_number", unique = true, length = 30)

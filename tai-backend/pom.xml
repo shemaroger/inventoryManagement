@@ -15,6 +15,7 @@
 	<description>Tai - Integrated Inventory, Sales, Accounting and Analytics Management System</description>
 	<properties>
 		<java.version>17</java.version>
+		<test.db.url>jdbc:postgresql://localhost:5432/tai_test_db</test.db.url>
 		<jjwt.version>0.12.6</jjwt.version>
 	</properties>
 	<dependencies>
@@ -119,6 +120,11 @@
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
 					<systemPropertyVariables>
+						<!-- Tests run against their own database (a copy of tai_db), never the
+						     development one: they create users, sales and stock movements.
+						     Create it once with createdb (owner tai_user), then copy tai_db into it
+						     with pg_dump piped to psql. Override with -Dtest.db.url=... if needed. -->
+						<spring.datasource.url>${test.db.url}</spring.datasource.url>
 						<!-- Lets integration tests read the OTP straight off the /login response
 						     instead of needing a real inbox; never enabled outside test runs. -->
 						<app.otp.debug-expose-code>true</app.otp.debug-expose-code>

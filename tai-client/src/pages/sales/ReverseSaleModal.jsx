@@ -5,6 +5,7 @@ import Modal from '../../components/ui/Modal'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 import Button from '../../components/ui/Button'
+import { todayIso } from '../../utils/dates'
 
 // Shows the server's own reversal preview (what goes back to stock, how much is cleared from the
 // customer's account and how much must be refunded) before anything is posted.
@@ -13,7 +14,7 @@ export default function ReverseSaleModal({ open, onClose, onSubmit, saving, sale
   const [previewError, setPreviewError] = useState(null)
   const [refundMethod, setRefundMethod] = useState('CASH')
   const [reason, setReason] = useState('')
-  const [reversalDate, setReversalDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [reversalDate, setReversalDate] = useState(() => todayIso())
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -22,7 +23,7 @@ export default function ReverseSaleModal({ open, onClose, onSubmit, saving, sale
     setPreviewError(null)
     setRefundMethod('CASH')
     setReason('')
-    setReversalDate(new Date().toISOString().slice(0, 10))
+    setReversalDate(todayIso())
     setError(null)
     axiosClient
       .get(`/sales/${sale.id}/reversal-preview`)
@@ -119,7 +120,7 @@ export default function ReverseSaleModal({ open, onClose, onSubmit, saving, sale
                 label="Reversal date"
                 type="date"
                 value={reversalDate}
-                max={new Date().toISOString().slice(0, 10)}
+                max={todayIso()}
                 onChange={(e) => setReversalDate(e.target.value)}
               />
             </div>

@@ -11,5 +11,7 @@ public record SalePaymentDto(
         BigDecimal amount,
         LocalDate paymentDate,
         SalePaymentMethod paymentMethod,
+        Long accountId,
+        String accountLabel,
         String notes
 ) {}

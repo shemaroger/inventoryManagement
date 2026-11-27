@@ -77,6 +77,8 @@ public class ReorderSuggestionService {
                 null,
                 "Auto-generated from reorder suggestion #" + suggestion.getId(),
                 null,
+                null,
+                null,
                 List.of(new PurchaseOrderLineRequest(suggestion.getProduct().getId(), quantity, unitCost))
         );
         var createdPo = purchaseOrderService.create(poRequest);

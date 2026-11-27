@@ -303,7 +303,7 @@ public class StockRequestService {
         String notes = "From stock request " + stockRequest.getRequestNumber()
                 + (stockRequest.getNotes() != null ? " — " + stockRequest.getNotes() : "");
         var po = purchaseOrderService.create(new CreatePurchaseOrderRequest(
-                request.supplierId(), stockRequest.getWarehouse().getId(), null, notes, request.paymentType(), poLines));
+                request.supplierId(), stockRequest.getWarehouse().getId(), null, notes, request.paymentType(), null, null, poLines));
         var poEntity = purchaseOrderRepository.findById(po.id())
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase order not found with id: " + po.id()));
 

@@ -2,6 +2,7 @@ package com.company.tai.sales.service;
 
 import com.company.tai.accounting.service.JournalService;
 import com.company.tai.common.exception.BusinessRuleException;
+import com.company.tai.company.service.PaymentAccountService;
 import com.company.tai.common.sequence.DocumentNumberService;
 import com.company.tai.common.tax.VatConstants;
 import com.company.tai.common.exception.ResourceNotFoundException;
@@ -45,6 +46,7 @@ public class SaleService {
     private final JournalService journalService;
     private final DocumentNumberService documentNumberService;
     private final SalePaymentRepository salePaymentRepository;
+    private final PaymentAccountService paymentAccountService;
 
     // Both reads need @Transactional: same open-in-view=false / lazy-collection reasoning as
     // PurchaseOrderService.search()/getById() — toDto() touches sale.getLines() after the
@@ -108,28 +110,76 @@ public class SaleService {
         return toDto(saleRepository.save(sale));
     }
 
-    // Partial payment rules: only on credit terms, with a method, and less than the total
-    // (paying everything is a cash sale).
+    // How the money paid now is recorded. A CASH sale is paid in full, possibly split across
+    // methods (part cash, part mobile money…). A CREDIT sale may have a partial payment, also
+    // possibly split, which must be less than the total. Requests without paidWith use the
+    // single depositAmount/depositMethod/depositAccountId fields.
     private void applyDeposit(Sale sale, CreateSaleRequest request) {
-        BigDecimal deposit = request.depositAmount() == null ? BigDecimal.ZERO : request.depositAmount().setScale(2, java.math.RoundingMode.HALF_UP);
-        if (deposit.signum() == 0) {
-            sale.setDepositAmount(BigDecimal.ZERO);
-            sale.setDepositMethod(null);
-            return;
-        }
-        if (request.paymentType() != PaymentType.CREDIT) {
-            throw new BusinessRuleException("A partial payment only applies to credit sales — a cash sale is paid in full");
-        }
-        if (request.depositMethod() == null) {
-            throw new BusinessRuleException("Choose how the partial payment is made (cash, mobile money or bank transfer)");
-        }
         BigDecimal total = grandTotal(sale);
-        if (deposit.compareTo(total) >= 0) {
-            throw new BusinessRuleException("The amount paid now (" + deposit + ") must be less than the sale total of " + total
+        List<CreateSaleRequest.PaidWith> parts = request.paidWith();
+        if (parts == null || parts.isEmpty()) {
+            BigDecimal deposit = request.depositAmount() == null ? BigDecimal.ZERO : request.depositAmount();
+            if (request.paymentType() == PaymentType.CASH) {
+                if (deposit.signum() > 0) {
+                    throw new BusinessRuleException("A partial payment only applies to credit sales — a cash sale is paid in full");
+                }
+                parts = List.of(new CreateSaleRequest.PaidWith(
+                        request.depositMethod() != null ? request.depositMethod() : SalePaymentMethod.CASH,
+                        request.depositAccountId(), null));
+            } else if (deposit.signum() > 0) {
+                if (request.depositMethod() == null) {
+                    throw new BusinessRuleException("Choose how the partial payment is made (cash, mobile money or bank transfer)");
+                }
+                parts = List.of(new CreateSaleRequest.PaidWith(request.depositMethod(), request.depositAccountId(), deposit));
+            } else {
+                parts = List.of();
+            }
+        }
+
+        // Accounts already on this sale stay allowed even if since taken out of use.
+        java.util.Map<Long, com.company.tai.company.entity.PaymentAccount> current = new java.util.HashMap<>();
+        sale.getPaidWith().forEach(p -> { if (p.getAccount() != null) current.put(p.getAccount().getId(), p.getAccount()); });
+        if (sale.getDepositAccount() != null) current.put(sale.getDepositAccount().getId(), sale.getDepositAccount());
+
+        long open = parts.stream().filter(p -> p.amount() == null).count();
+        if (request.paymentType() == PaymentType.CREDIT && open > 0) {
+            throw new BusinessRuleException("Enter the amount for each way the customer is paying now");
+        }
+        if (open > 1) {
+            throw new BusinessRuleException("Only one payment line can be left without an amount (it takes the rest)");
+        }
+        BigDecimal entered = parts.stream().map(CreateSaleRequest.PaidWith::amount).filter(java.util.Objects::nonNull)
+                .map(a -> a.setScale(2, java.math.RoundingMode.HALF_UP)).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        List<SalePaidWith> rows = new java.util.ArrayList<>();
+        for (CreateSaleRequest.PaidWith part : parts) {
+            BigDecimal amount = part.amount() != null ? part.amount().setScale(2, java.math.RoundingMode.HALF_UP) : total.subtract(entered);
+            if (amount.signum() <= 0) {
+                throw new BusinessRuleException("The other payments already cover the sale total of " + total
+                        + " — remove the line without an amount");
+            }
+            com.company.tai.company.entity.PaymentAccount account = paymentAccountService.resolveReceiving(
+                    part.method(), part.accountId(), part.accountId() == null ? null : current.get(part.accountId()));
+            rows.add(SalePaidWith.builder().sale(sale).method(part.method()).account(account).amount(amount).build());
+        }
+        BigDecimal paid = rows.stream().map(SalePaidWith::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        if (request.paymentType() == PaymentType.CASH && paid.compareTo(total) != 0) {
+            throw new BusinessRuleException("The payments add up to " + paid + " but the sale total is " + total
+                    + " — a cash sale is paid in full; use Partial to put the rest on account");
+        }
+        if (request.paymentType() == PaymentType.CREDIT && paid.compareTo(total) >= 0) {
+            throw new BusinessRuleException("The amount paid now (" + paid + ") must be less than the sale total of " + total
                     + " — if the customer pays everything, make it a cash sale");
         }
-        sale.setDepositAmount(deposit);
-        sale.setDepositMethod(request.depositMethod());
+
+        sale.getPaidWith().clear();
+        sale.getPaidWith().addAll(rows);
+        sale.setDepositAmount(request.paymentType() == PaymentType.CREDIT ? paid : BigDecimal.ZERO);
+        // The single-method fields describe the payment when there is only one way it was paid.
+        SalePaidWith only = rows.size() == 1 ? rows.get(0) : null;
+        sale.setDepositMethod(only != null ? only.getMethod() : null);
+        sale.setDepositAccount(only != null ? only.getAccount() : null);
     }
 
     private SaleLine buildLine(Sale sale, SaleLineRequest lineReq) {
@@ -238,16 +288,24 @@ public class SaleService {
     // invoice, the customer statement and in Cash/Bank — and reduces what the customer owes.
     private void recordDeposit(Sale sale) {
         if (sale.getPaymentType() != PaymentType.CREDIT || sale.getDepositAmount().signum() <= 0) return;
-        SalePayment payment = salePaymentRepository.save(SalePayment.builder()
-                .sale(sale)
-                .amount(sale.getDepositAmount())
-                .paymentDate(sale.getInvoiceDate())
-                .paymentMethod(sale.getDepositMethod() != null ? sale.getDepositMethod() : SalePaymentMethod.CASH)
-                .notes("Partial payment with " + sale.getInvoiceNumber())
-                .build());
+        List<SalePaidWith> parts = sale.getPaidWith();
+        if (parts.isEmpty()) { // partial payments saved before split payments existed
+            parts = List.of(SalePaidWith.builder().method(sale.getDepositMethod() != null ? sale.getDepositMethod() : SalePaymentMethod.CASH)
+                    .account(sale.getDepositAccount()).amount(sale.getDepositAmount()).build());
+        }
         Customer customer = sale.getCustomer();
-        customer.setCurrentBalance(customer.getCurrentBalance().subtract(payment.getAmount()));
-        journalService.postSalePaymentEntry(payment);
+        for (SalePaidWith part : parts) {
+            SalePayment payment = salePaymentRepository.save(SalePayment.builder()
+                    .sale(sale)
+                    .amount(part.getAmount())
+                    .paymentDate(sale.getInvoiceDate())
+                    .paymentMethod(part.getMethod())
+                    .account(part.getAccount())
+                    .notes("Partial payment with " + sale.getInvoiceNumber())
+                    .build());
+            customer.setCurrentBalance(customer.getCurrentBalance().subtract(payment.getAmount()));
+            journalService.postSalePaymentEntry(payment);
+        }
     }
 
     @Transactional
@@ -322,7 +380,13 @@ public class SaleService {
                 sale.getCustomer().getId(), sale.getCustomer().getName(),
                 sale.getWarehouse().getId(), sale.getWarehouse().getName(),
                 sale.getStatus(), sale.getPaymentType(), sale.getSaleDate(), lineDtos,
-                subtotal, vatAmount, subtotal.add(vatAmount), sale.getDepositAmount(), sale.getDepositMethod(), sale.getNotes(),
+                subtotal, vatAmount, subtotal.add(vatAmount), sale.getDepositAmount(), sale.getDepositMethod(),
+                sale.getDepositAccount() != null ? sale.getDepositAccount().getId() : null,
+                sale.getDepositAccount() != null ? sale.getDepositAccount().label() : null,
+                sale.getPaidWith().stream().map(p -> new SalePaidWithDto(p.getMethod(),
+                        p.getAccount() != null ? p.getAccount().getId() : null,
+                        p.getAccount() != null ? p.getAccount().label() : null, p.getAmount())).toList(),
+                sale.getNotes(),
                 sale.getCreatedBy() != null ? sale.getCreatedBy().getFullName() : null,
                 sale.getCreatedAt(), sale.getUpdatedAt()
         );

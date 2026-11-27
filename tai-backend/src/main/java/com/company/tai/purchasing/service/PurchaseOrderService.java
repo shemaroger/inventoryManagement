@@ -41,6 +41,8 @@ public class PurchaseOrderService {
     private final StockService stockService;
     private final UserRepository userRepository;
     private final JournalService journalService;
+    private final com.company.tai.company.service.PaymentAccountService paymentAccountService;
+    private final com.company.tai.inventory.repository.StockItemRepository stockItemRepository;
 
     // Both reads need @Transactional: with spring.jpa.open-in-view=false, the Hibernate session
     // that findOrThrow()/search() runs in closes as soon as the repository call returns — and
@@ -71,6 +73,7 @@ public class PurchaseOrderService {
                 .notes(request.notes())
                 .createdBy(currentUser())
                 .build();
+        applyPaidFrom(po, request);
 
         for (PurchaseOrderLineRequest lineReq : request.lines()) {
             po.getLines().add(buildLine(po, lineReq));
@@ -98,6 +101,7 @@ public class PurchaseOrderService {
         po.setOrderDate(request.orderDate() != null ? request.orderDate() : po.getOrderDate());
         po.setPaymentType(request.paymentType() != null ? request.paymentType() : po.getPaymentType());
         po.setNotes(request.notes());
+        applyPaidFrom(po, request);
 
         po.getLines().clear();
         for (PurchaseOrderLineRequest lineReq : request.lines()) {
@@ -170,6 +174,10 @@ public class PurchaseOrderService {
                                 + " — only " + remaining + " remain outstanding on this line");
             }
 
+            // Moving average cost: what's in stock and what just arrived, at what each cost. Keeps
+            // stock × cost price equal to the Inventory account when suppliers' prices change.
+            updateAverageCost(line.getProduct(), lineReq.quantityReceived(), line.getUnitCost());
+
             // Reuses the existing stock-adjustment machinery rather than duplicating the
             // quantity math; the PO reference is carried in the adjustment's reason field
             // since a dedicated GRN audit table would just duplicate what's already here.
@@ -199,6 +207,30 @@ public class PurchaseOrderService {
         return toDto(po);
     }
 
+    private void updateAverageCost(Product product, BigDecimal received, BigDecimal unitCost) {
+        if (received.signum() <= 0 || unitCost == null) return;
+        BigDecimal onHand = stockItemRepository.findByProductId(product.getId()).stream()
+                .map(s -> s.getQuantity()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal current = product.getCostPrice() == null ? BigDecimal.ZERO : product.getCostPrice();
+        BigDecimal average = onHand.signum() <= 0 ? unitCost
+                : onHand.multiply(current).add(received.multiply(unitCost))
+                        .divide(onHand.add(received), 2, java.math.RoundingMode.HALF_UP);
+        product.setCostPrice(average);
+    }
+
+    // A cash purchase is paid when the goods arrive: from Cash, or from Bank for mobile money and
+    // bank transfers (and then from which company number or account). Credit ones have none.
+    private void applyPaidFrom(PurchaseOrder po, CreatePurchaseOrderRequest request) {
+        if (po.getPaymentType() != PurchasePaymentType.CASH) {
+            po.setPaidMethod(null);
+            po.setPaidAccount(null);
+            return;
+        }
+        var method = request.paidMethod() != null ? request.paidMethod() : com.company.tai.sales.entity.SalePaymentMethod.CASH;
+        po.setPaidMethod(method);
+        po.setPaidAccount(paymentAccountService.resolvePaying(method, request.paidAccountId()));
+    }
+
     // Locked: edits, submission, cancellation and receipts on one PO must not interleave.
     private PurchaseOrder findForUpdateOrThrow(Long id) {
         return purchaseOrderRepository.findByIdForUpdate(id)
@@ -222,7 +254,10 @@ public class PurchaseOrderService {
                 po.getId(),
                 po.getSupplier().getId(), po.getSupplier().getName(),
                 po.getWarehouse().getId(), po.getWarehouse().getName(),
-                po.getStatus(), po.getPaymentType(), po.getOrderDate(), lineDtos,
+                po.getStatus(), po.getPaymentType(), po.getPaidMethod(),
+                po.getPaidAccount() != null ? po.getPaidAccount().getId() : null,
+                po.getPaidAccount() != null ? po.getPaidAccount().label() : null,
+                po.getOrderDate(), lineDtos,
                 po.getNotes(), po.getCreatedBy() != null ? po.getCreatedBy().getFullName() : null,
                 po.getCreatedAt(), po.getUpdatedAt()
         );

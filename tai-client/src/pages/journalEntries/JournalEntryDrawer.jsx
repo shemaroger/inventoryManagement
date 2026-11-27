@@ -5,6 +5,7 @@ import Drawer from '../../components/ui/Drawer'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
+import { todayIso } from '../../utils/dates'
 
 // Lines of one journal entry, its reversal links, and — for manual entries and cash expenses —
 // the Reverse action.
@@ -13,7 +14,7 @@ export default function JournalEntryDrawer({ entryId, onClose, onOpenEntry, onRe
   const [error, setError] = useState(null)
   const [reversing, setReversing] = useState(false)
   const [reason, setReason] = useState('')
-  const [reversalDate, setReversalDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [reversalDate, setReversalDate] = useState(() => todayIso())
   const [formError, setFormError] = useState(null)
   const [saving, setSaving] = useState(false)
 
@@ -23,7 +24,7 @@ export default function JournalEntryDrawer({ entryId, onClose, onOpenEntry, onRe
     setError(null)
     setReversing(false)
     setReason('')
-    setReversalDate(new Date().toISOString().slice(0, 10))
+    setReversalDate(todayIso())
     setFormError(null)
     axiosClient
       .get(`/journal-entries/${entryId}`)
@@ -132,7 +133,7 @@ export default function JournalEntryDrawer({ entryId, onClose, onOpenEntry, onRe
                 type="date"
                 value={reversalDate}
                 min={entry.entryDate}
-                max={new Date().toISOString().slice(0, 10)}
+                max={todayIso()}
                 onChange={(e) => setReversalDate(e.target.value)}
               />
               {formError && <p className="text-red-600">{formError}</p>}

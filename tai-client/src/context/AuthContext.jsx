@@ -1,6 +1,6 @@
-import { createContext, useContext, useState, useCallback } from 'react'
+import { createContext, useContext, useState, useCallback, useEffect } from 'react'
 import axiosClient from '../api/axiosClient'
-import { getStoredUser, saveSession, clearSession } from '../api/session'
+import { getStoredUser, saveSession, clearSession, updateStoredUser } from '../api/session'
 
 const AuthContext = createContext(null)
 
@@ -17,6 +17,36 @@ export function AuthProvider({ children }) {
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+
+  // Permissions are saved at sign-in; refresh them when the app opens and whenever the tab is
+  // shown again, so a permission an admin adds or removes takes effect without signing in again.
+  const signedIn = Boolean(user)
+  useEffect(() => {
+    if (!signedIn) return
+    let cancelled = false
+    const refresh = () =>
+      axiosClient
+        .get('/auth/session')
+        .then((res) => {
+          if (cancelled) return
+          const { accessToken: _ignored, ...fresh } = res.data.data
+          setUser((prev) => {
+            if (!prev) return prev
+            const next = { ...prev, ...fresh }
+            if (JSON.stringify(next) === JSON.stringify(prev)) return prev
+            updateStoredUser(next)
+            return next
+          })
+        })
+        .catch(() => {})
+    refresh()
+    const onVisible = () => document.visibilityState === 'visible' && refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [signedIn])
 
   const applySession = useCallback((data, remember) => {
     const { accessToken, ...userData } = data

@@ -5,15 +5,16 @@ import Input from '../../components/ui/Input'
 import Button from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ListStates'
 import Skeleton from '../../components/ui/Skeleton'
+import { todayIso, firstOfMonthIso } from '../../utils/dates'
+import { money } from '../../utils/money'
 
 function firstOfMonth() {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
+  return firstOfMonthIso()
 }
 
 export default function ProfitLossPage() {
   const [startDate, setStartDate] = useState(firstOfMonth())
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(() => todayIso())
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -83,29 +84,29 @@ export default function ProfitLossPage() {
                 <tr className="bg-navy-50">
                   <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-navy-500">Revenue</td>
                 </tr>
-                {report.revenue.map((l) => (
+                {report.revenue.filter((l) => Number(l.amount) !== 0).map((l) => (
                   <tr key={l.accountCode}>
                     <td className="px-4 py-2 text-navy-600">{l.accountName}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-navy-800">{Number(l.amount).toFixed(2)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums text-navy-800">{money(l.amount)}</td>
                   </tr>
                 ))}
                 <tr className="border-t border-navy-200">
                   <td className="px-4 py-2 font-medium text-navy-700">Total Revenue</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-medium text-navy-800">{Number(report.totalRevenue).toFixed(2)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums font-medium text-navy-800">{money(report.totalRevenue)}</td>
                 </tr>
 
                 <tr className="bg-navy-50">
                   <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-navy-500">Expenses</td>
                 </tr>
-                {report.expenses.map((l) => (
+                {report.expenses.filter((l) => Number(l.amount) !== 0).map((l) => (
                   <tr key={l.accountCode}>
                     <td className="px-4 py-2 text-navy-600">{l.accountName}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-navy-800">{Number(l.amount).toFixed(2)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums text-navy-800">{money(l.amount)}</td>
                   </tr>
                 ))}
                 <tr className="border-t border-navy-200">
                   <td className="px-4 py-2 font-medium text-navy-700">Total Expenses</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-medium text-navy-800">{Number(report.totalExpenses).toFixed(2)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums font-medium text-navy-800">{money(report.totalExpenses)}</td>
                 </tr>
 
                 <tr className={`border-t-2 ${isProfit ? 'bg-green-50' : 'bg-orange-50'}`}>
@@ -113,7 +114,7 @@ export default function ProfitLossPage() {
                     Net {isProfit ? 'Profit' : 'Loss'}
                   </td>
                   <td className={`px-4 py-3 text-right tabular-nums font-bold ${isProfit ? 'text-green-700' : 'text-orange-700'}`}>
-                    {Number(report.netIncome).toFixed(2)}
+                    {money(report.netIncome)}
                   </td>
                 </tr>
               </tbody>

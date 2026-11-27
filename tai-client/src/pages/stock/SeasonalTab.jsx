@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CalendarRange, Search, ShoppingCart } from 'lucide-react'
+import { CalendarRange, ShoppingCart } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import Select from '../../components/ui/Select'
 import SearchableSelect from '../../components/ui/SearchableSelect'

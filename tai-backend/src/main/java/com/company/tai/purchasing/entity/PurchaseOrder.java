@@ -44,6 +44,16 @@ public class PurchaseOrder {
     @Builder.Default
     private PurchasePaymentType paymentType = PurchasePaymentType.CREDIT;
 
+    // CASH purchase orders only: how it was paid (cash, or mobile money / bank transfer, which
+    // come out of Bank) and from which company number or account.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "paid_method", length = 20)
+    private com.company.tai.sales.entity.SalePaymentMethod paidMethod;
+
+    @ManyToOne
+    @JoinColumn(name = "paid_account_id")
+    private com.company.tai.company.entity.PaymentAccount paidAccount;
+
     @OneToMany(mappedBy = "purchaseOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<PurchaseOrderLine> lines = new ArrayList<>();

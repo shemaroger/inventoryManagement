@@ -28,6 +28,7 @@ public class SupplierPaymentService {
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final JournalService journalService;
     private final PurchaseReturnService purchaseReturnService;
+    private final com.company.tai.company.service.PaymentAccountService paymentAccountService;
 
     public List<SupplierPaymentDto> listForPurchaseOrder(Long purchaseOrderId) {
         return supplierPaymentRepository.findByPurchaseOrderIdOrderByPaymentDateDesc(purchaseOrderId)
@@ -65,6 +66,9 @@ public class SupplierPaymentService {
                 .amount(request.amount())
                 .paymentDate(request.paymentDate() != null ? request.paymentDate() : LocalDate.now())
                 .notes(request.notes())
+                .paymentMethod(request.paymentMethod() != null ? request.paymentMethod() : com.company.tai.sales.entity.SalePaymentMethod.CASH)
+                .account(paymentAccountService.resolvePaying(
+                        request.paymentMethod() != null ? request.paymentMethod() : com.company.tai.sales.entity.SalePaymentMethod.CASH, request.accountId()))
                 .build();
 
         SupplierPayment saved = supplierPaymentRepository.save(payment);
@@ -77,7 +81,8 @@ public class SupplierPaymentService {
                 p.getId(),
                 p.getSupplier().getId(), p.getSupplier().getName(),
                 p.getPurchaseOrder() != null ? p.getPurchaseOrder().getId() : null,
-                p.getAmount(), p.getPaymentDate(), p.getNotes()
+                p.getAmount(), p.getPaymentDate(), p.getNotes(),
+                p.getPaymentMethod(), p.getAccount() != null ? p.getAccount().label() : null
         );
     }
 }

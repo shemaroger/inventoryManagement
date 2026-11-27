@@ -5,9 +5,11 @@ import Input from '../../components/ui/Input'
 import Button from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ListStates'
 import Skeleton from '../../components/ui/Skeleton'
+import { todayIso } from '../../utils/dates'
+import { money } from '../../utils/money'
 
 export default function BalanceSheetPage() {
-  const [asOfDate, setAsOfDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [asOfDate, setAsOfDate] = useState(() => todayIso())
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -68,7 +70,7 @@ export default function BalanceSheetPage() {
       {!error && report && !isBalanced && (
         <div className="flex items-center gap-2 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
           <AlertTriangle size={16} />
-          Assets ({Number(report.totalAssets).toFixed(2)}) do not equal Liabilities + Equity ({liabilitiesPlusEquity.toFixed(2)}) —
+          Assets ({money(report.totalAssets)}) do not equal Liabilities + Equity ({money(liabilitiesPlusEquity)}) —
           this should never happen if every journal entry is balanced; please investigate.
         </div>
       )}
@@ -88,15 +90,15 @@ export default function BalanceSheetPage() {
               </div>
               <table className="w-full text-left text-sm">
                 <tbody className="divide-y divide-navy-100">
-                  {report.assets.map((l) => (
+                  {report.assets.filter((l) => Number(l.amount) !== 0).map((l) => (
                     <tr key={l.accountCode}>
                       <td className="px-4 py-2 text-navy-600">{l.accountName}</td>
-                      <td className="px-4 py-2 text-right tabular-nums text-navy-800">{Number(l.amount).toFixed(2)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums text-navy-800">{money(l.amount)}</td>
                     </tr>
                   ))}
                   <tr className="border-t-2 border-navy-200 bg-navy-50">
                     <td className="px-4 py-3 font-bold text-navy-800">Total Assets</td>
-                    <td className="px-4 py-3 text-right tabular-nums font-bold text-navy-800">{Number(report.totalAssets).toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums font-bold text-navy-800">{money(report.totalAssets)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -109,15 +111,15 @@ export default function BalanceSheetPage() {
                 </div>
                 <table className="w-full text-left text-sm">
                   <tbody className="divide-y divide-navy-100">
-                    {report.liabilities.map((l) => (
+                    {report.liabilities.filter((l) => Number(l.amount) !== 0).map((l) => (
                       <tr key={l.accountCode}>
                         <td className="px-4 py-2 text-navy-600">{l.accountName}</td>
-                        <td className="px-4 py-2 text-right tabular-nums text-navy-800">{Number(l.amount).toFixed(2)}</td>
+                        <td className="px-4 py-2 text-right tabular-nums text-navy-800">{money(l.amount)}</td>
                       </tr>
                     ))}
                     <tr className="border-t-2 border-navy-200 bg-navy-50">
                       <td className="px-4 py-3 font-bold text-navy-800">Total Liabilities</td>
-                      <td className="px-4 py-3 text-right tabular-nums font-bold text-navy-800">{Number(report.totalLiabilities).toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums font-bold text-navy-800">{money(report.totalLiabilities)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -129,19 +131,19 @@ export default function BalanceSheetPage() {
                 </div>
                 <table className="w-full text-left text-sm">
                   <tbody className="divide-y divide-navy-100">
-                    {report.equity.map((l) => (
+                    {report.equity.filter((l) => Number(l.amount) !== 0).map((l) => (
                       <tr key={l.accountCode}>
                         <td className="px-4 py-2 text-navy-600">{l.accountName}</td>
-                        <td className="px-4 py-2 text-right tabular-nums text-navy-800">{Number(l.amount).toFixed(2)}</td>
+                        <td className="px-4 py-2 text-right tabular-nums text-navy-800">{money(l.amount)}</td>
                       </tr>
                     ))}
                     <tr>
                       <td className="px-4 py-2 text-navy-600">Current Earnings</td>
-                      <td className="px-4 py-2 text-right tabular-nums text-navy-800">{Number(report.currentEarnings).toFixed(2)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums text-navy-800">{money(report.currentEarnings)}</td>
                     </tr>
                     <tr className="border-t-2 border-navy-200 bg-navy-50">
                       <td className="px-4 py-3 font-bold text-navy-800">Total Equity</td>
-                      <td className="px-4 py-3 text-right tabular-nums font-bold text-navy-800">{Number(report.totalEquity).toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums font-bold text-navy-800">{money(report.totalEquity)}</td>
                     </tr>
                   </tbody>
                 </table>

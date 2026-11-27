@@ -7,8 +7,9 @@ import Badge from '../../components/ui/Badge'
 import Table from '../../components/ui/Table'
 import { SkeletonRows } from '../../components/ui/Skeleton'
 import { ErrorState, EmptyState } from '../../components/ui/ListStates'
+import { todayIso } from '../../utils/dates'
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => todayIso()
 
 // Self-contained Sales/Purchases × Single-day/Date-range statutory record — used standalone on
 // the Daily Records page and embedded inside the Business Report's Daily Records section, so

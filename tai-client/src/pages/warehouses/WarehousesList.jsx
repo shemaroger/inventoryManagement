@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Warehouse as WarehouseIcon, LayoutGrid, List, Boxes, AlertTriangle, MapPin, Search, Trash2, Pencil, PowerOff } from 'lucide-react'
+import { Plus, Warehouse as WarehouseIcon, LayoutGrid, List, AlertTriangle, MapPin, Search, Trash2, Pencil, PowerOff } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'

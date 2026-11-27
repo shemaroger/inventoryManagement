@@ -48,6 +48,10 @@ public class ReportService {
     private final SaleRepository saleRepository;
     private final StockAdjustmentRepository stockAdjustmentRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
+    private final com.company.tai.accounting.repository.JournalEntryRepository journalEntryRepository;
+    private final com.company.tai.accounting.service.JournalService journalService;
+
+    public static final String VAT_REFERENCE_PREFIX = "VAT return to ";
     private final JournalEntryLineRepository journalEntryLineRepository;
     private final AccountService accountService;
 
@@ -149,15 +153,67 @@ public class ReportService {
         Account vatPayable = accountService.findByCode(VAT_PAYABLE_CODE);
         Account inputVat = accountService.findByCode(INPUT_VAT_CODE);
 
-        BigDecimal outputVat = netMovement(vatPayable.getId(), startDate, endDate, false);
-        BigDecimal inputVatAmount = netMovement(inputVat.getId(), startDate, endDate, true);
+        BigDecimal outputVat = signedSum(journalEntryLineRepository.findVatActivityByAccountAndDateRange(vatPayable.getId(), startDate, endDate), false);
+        BigDecimal inputVatAmount = signedSum(journalEntryLineRepository.findVatActivityByAccountAndDateRange(inputVat.getId(), startDate, endDate), true);
+        BigDecimal balanceDue = cumulativeBalance(vatPayable.getId(), endDate, false).subtract(cumulativeBalance(inputVat.getId(), endDate, true));
 
-        return new VatReportDto(startDate, endDate, outputVat, inputVatAmount, outputVat.subtract(inputVatAmount));
+        var settlement = journalEntryRepository.findFirstByReference(VAT_REFERENCE_PREFIX + endDate);
+        BigDecimal settled = settlement.map(e -> e.getLines().stream()
+                .filter(l -> l.getAccount().getId().equals(vatPayable.getId()))
+                .map(JournalEntryLine::getDebitAmount).reduce(BigDecimal.ZERO, BigDecimal::add)
+                .subtract(e.getLines().stream().filter(l -> l.getAccount().getId().equals(inputVat.getId()))
+                        .map(JournalEntryLine::getCreditAmount).reduce(BigDecimal.ZERO, BigDecimal::add))).orElse(null);
+        return new VatReportDto(startDate, endDate, outputVat, inputVatAmount, outputVat.subtract(inputVatAmount), balanceDue,
+                settlement.map(e -> e.getEntryDate()).orElse(null), settlement.map(e -> e.getId()).orElse(null), settled);
     }
 
     private BigDecimal netMovement(Long accountId, LocalDate startDate, LocalDate endDate, boolean debitNormal) {
         List<JournalEntryLine> lines = journalEntryLineRepository.findByAccountAndDateRange(accountId, startDate, endDate);
         return signedSum(lines, debitNormal);
+    }
+
+    // Records the VAT return up to endDate as settled: VAT Payable is cleared against Input VAT,
+    // and the difference is paid to RRA (from Cash, or Bank for mobile money and transfers). If
+    // Input VAT is larger, the extra stays in Input VAT as a credit carried forward.
+    @Transactional
+    public VatReportDto settleVat(LocalDate startDate, LocalDate endDate, LocalDate paymentDate,
+                                  com.company.tai.sales.entity.SalePaymentMethod method, Long accountId) {
+        if (!endDate.isBefore(LocalDate.now())) {
+            throw new com.company.tai.common.exception.BusinessRuleException("VAT is paid once the period has ended — " + endDate + " hasn't yet");
+        }
+        if (paymentDate.isBefore(endDate) || paymentDate.isAfter(LocalDate.now())) {
+            throw new com.company.tai.common.exception.BusinessRuleException("The payment date must be between " + endDate + " and today");
+        }
+        if (journalEntryRepository.findFirstByReference(VAT_REFERENCE_PREFIX + endDate).isPresent()) {
+            throw new com.company.tai.common.exception.BusinessRuleException("The VAT return up to " + endDate + " is already recorded");
+        }
+        Account vatPayable = accountService.findByCode(VAT_PAYABLE_CODE);
+        Account inputVat = accountService.findByCode(INPUT_VAT_CODE);
+        BigDecimal payable = cumulativeBalance(vatPayable.getId(), endDate, false);
+        BigDecimal input = cumulativeBalance(inputVat.getId(), endDate, true);
+        if (payable.signum() <= 0) {
+            throw new com.company.tai.common.exception.BusinessRuleException("No VAT is owed up to " + endDate + " — any input VAT is carried forward");
+        }
+        BigDecimal offset = payable.min(input.max(BigDecimal.ZERO));
+        BigDecimal toPay = payable.subtract(offset);
+        List<JournalEntryLine> lines = new java.util.ArrayList<>();
+        lines.add(com.company.tai.accounting.service.JournalService.debit(vatPayable, payable));
+        if (offset.signum() > 0) lines.add(com.company.tai.accounting.service.JournalService.credit(inputVat, offset));
+        if (toPay.signum() > 0) {
+            var m = method == null ? com.company.tai.sales.entity.SalePaymentMethod.BANK_TRANSFER : method;
+            lines.add(com.company.tai.accounting.service.JournalService.credit(
+                    accountService.findByCode(m == com.company.tai.sales.entity.SalePaymentMethod.CASH ? "1000" : "1010"), toPay));
+        }
+        String what = toPay.signum() > 0 ? "VAT return to " + endDate + " — " + toPay.toPlainString() + " paid to RRA"
+                : "VAT return to " + endDate + " — nothing to pay, credit carried forward";
+        journalService.postEntry(paymentDate, what, VAT_REFERENCE_PREFIX + endDate,
+                com.company.tai.accounting.entity.JournalSourceType.VAT_SETTLEMENT, null, lines);
+        return vatReport(startDate, endDate);
+    }
+
+    // Movement for the Profit & Loss: month-closing entries left out.
+    private BigDecimal tradingMovement(Long accountId, LocalDate startDate, LocalDate endDate, boolean debitNormal) {
+        return signedSum(journalEntryLineRepository.findTradingByAccountAndDateRange(accountId, startDate, endDate), debitNormal);
     }
 
     private BigDecimal cumulativeBalance(Long accountId, LocalDate asOfDate, boolean debitNormal) {
@@ -180,10 +236,10 @@ public class ReportService {
         List<Account> expenseAccounts = accountService.listByType(AccountType.EXPENSE);
 
         List<FinancialLineDto> revenueLines = revenueAccounts.stream()
-                .map(a -> new FinancialLineDto(a.getCode(), a.getName(), netMovement(a.getId(), startDate, endDate, false)))
+                .map(a -> new FinancialLineDto(a.getCode(), a.getName(), tradingMovement(a.getId(), startDate, endDate, false)))
                 .toList();
         List<FinancialLineDto> expenseLines = expenseAccounts.stream()
-                .map(a -> new FinancialLineDto(a.getCode(), a.getName(), netMovement(a.getId(), startDate, endDate, true)))
+                .map(a -> new FinancialLineDto(a.getCode(), a.getName(), tradingMovement(a.getId(), startDate, endDate, true)))
                 .toList();
 
         BigDecimal totalRevenue = revenueLines.stream().map(FinancialLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);

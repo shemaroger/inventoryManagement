@@ -176,7 +176,8 @@ class RolePermissionIntegrationTest {
         expectAllowed("ACCOUNTANT", post("/api/purchase-orders/" + NO_ID + "/payments").contentType(MediaType.APPLICATION_JSON).content("{\"amount\":1}"));
         expectAllowed("ACCOUNTANT", post("/api/sales/" + NO_ID + "/payments").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\":1,\"paymentMethod\":\"CASH\"}"));
-        expectAllowed("ACCOUNTANT", get("/api/cash/expenditures"));
+        expectAllowed("ACCOUNTANT", get("/api/expenses"));
+        expectAllowed("ACCOUNTANT", post("/api/expenses").contentType(MediaType.APPLICATION_JSON).content("{}"));
 
         expectDenied("ACCOUNTANT", post("/api/sales").contentType(MediaType.APPLICATION_JSON).content(saleJson()));
         expectDenied("ACCOUNTANT", post("/api/stock/adjustments").contentType(MediaType.APPLICATION_JSON).content(adjustmentJson()));

@@ -138,11 +138,25 @@ public class AccountService {
         line.setReconciledDate(reconciled ? LocalDate.now() : null);
     }
 
+    @Transactional
+    public int setReconciled(java.util.List<Long> lineIds, boolean reconciled) {
+        List<JournalEntryLine> lines = journalEntryLineRepository.findAllById(lineIds);
+        if (lines.size() != new java.util.HashSet<>(lineIds).size()) {
+            throw new ResourceNotFoundException("Some of the ledger lines were not found");
+        }
+        LocalDate today = LocalDate.now();
+        lines.forEach(l -> {
+            l.setReconciled(reconciled);
+            l.setReconciledDate(reconciled ? today : null);
+        });
+        return lines.size();
+    }
+
     private Account resolveParent(Long parentAccountId) {
         return parentAccountId != null ? findOrThrow(parentAccountId) : null;
     }
 
-    Account findOrThrow(Long id) {
+    public Account findOrThrow(Long id) {
         return accountRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found with id: " + id));
     }

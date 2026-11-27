@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.HashSet;
@@ -55,6 +56,7 @@ class InventoryIntegrationTest {
     @Autowired private BranchRepository branchRepository;
     @Autowired private StockItemRepository stockItemRepository;
     @Autowired private StockAdjustmentRepository stockAdjustmentRepository;
+    @Autowired private JdbcTemplate jdbc;
 
     private static final long TS = System.currentTimeMillis() / 1000;
     private static final String ADMIN_EMAIL = "inv-admin-e2e-" + TS + "@tai.local";
@@ -675,6 +677,62 @@ class InventoryIntegrationTest {
                         .param("productId", String.valueOf(productId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").isArray());
+    }
+
+    // Recount sets the stock to what was counted; the record and the ledger carry the difference.
+    @Order(55)
+    @Test
+    void stock_recount_setsCountedQuantity_andPostsTheDifference() throws Exception {
+        String url = "/api/stock/adjustments";
+        java.util.function.Function<String, String> body = qty -> "{\"productId\":" + productId + ",\"warehouseId\":" + warehouse2Id
+                + ",\"adjustmentType\":\"RECOUNT\",\"quantity\":" + qty + ",\"reason\":\"shelf count\"}";
+        // warehouse2 holds 4 after the transfer. Counting 10 means 6 found.
+        mockMvc.perform(post(url).header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.apply("10")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.quantity").value(10));
+        assertEquals(0, new java.math.BigDecimal("6").compareTo(lastAdjustmentQuantity()));
+        assertEquals("Counted 10 (system had 4): shelf count", lastAdjustmentReason());
+        assertEquals(1, ledgerDirection(), "found stock debits Inventory");
+
+        // Counting 7 means 3 missing.
+        mockMvc.perform(post(url).header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.apply("7")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.quantity").value(7));
+        assertEquals(0, new java.math.BigDecimal("-3").compareTo(lastAdjustmentQuantity()));
+        assertEquals(-1, ledgerDirection(), "missing stock credits Inventory");
+
+        // Same count again: nothing to adjust.
+        mockMvc.perform(post(url).header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.apply("7")))
+                .andExpect(status().isConflict());
+
+        // Back to 4 so the later tests see the stock they expect.
+        mockMvc.perform(post(url).header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.apply("4")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.quantity").value(4));
+    }
+
+    private java.math.BigDecimal lastAdjustmentQuantity() {
+        return jdbc.queryForObject("SELECT quantity FROM stock_adjustments WHERE product_id = ? AND warehouse_id = ? ORDER BY id DESC LIMIT 1",
+                java.math.BigDecimal.class, productId, warehouse2Id);
+    }
+
+    private String lastAdjustmentReason() {
+        return jdbc.queryForObject("SELECT reason FROM stock_adjustments WHERE product_id = ? AND warehouse_id = ? ORDER BY id DESC LIMIT 1",
+                String.class, productId, warehouse2Id);
+    }
+
+    // +1 when the latest adjustment's journal entry debits Inventory (1200), -1 when it credits it.
+    private int ledgerDirection() {
+        Long adjustmentId = jdbc.queryForObject("SELECT id FROM stock_adjustments WHERE product_id = ? AND warehouse_id = ? ORDER BY id DESC LIMIT 1",
+                Long.class, productId, warehouse2Id);
+        java.math.BigDecimal net = jdbc.queryForObject("SELECT COALESCE(SUM(l.debit_amount - l.credit_amount), 0) FROM journal_entry_lines l "
+                + "JOIN journal_entries e ON e.id = l.journal_entry_id JOIN accounts a ON a.id = l.account_id "
+                + "WHERE e.source_type = 'ADJUSTMENT' AND e.source_id = ? AND a.code = '1200'", java.math.BigDecimal.class, adjustmentId);
+        return net.signum();
     }
 
     @Order(56)

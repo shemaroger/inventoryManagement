@@ -32,6 +32,11 @@ public class SalePayment {
     @Builder.Default
     private SalePaymentMethod paymentMethod = SalePaymentMethod.CASH;
 
+    // Which mobile money number or bank account received it (none for cash).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private com.company.tai.company.entity.PaymentAccount account;
+
     private String notes;
 
     @Column(name = "created_at")

@@ -126,7 +126,6 @@ export default function StockPage() {
 
   useEffect(() => {
     if (selectedWarehouseId != null) loadWarehouseStock(selectedWarehouseId)
-    setStockPage(0)
   }, [selectedWarehouseId])
 
   const enrichedStockItems = useMemo(() => {
@@ -150,6 +149,11 @@ export default function StockPage() {
   }, [enrichedStockItems, stockSearch])
 
   const { page: stockPage, setPage: setStockPage, totalPages: stockTotalPages, pageItems: pagedStockItems } = usePagedList(filteredStockItems, 10)
+
+  // Back to the first page whenever another warehouse is chosen.
+  useEffect(() => {
+    setStockPage(0)
+  }, [selectedWarehouseId, setStockPage])
 
   const productsForModal = useMemo(
     () => Object.values(productLookup).map((p) => ({ id: p.id, name: p.name, sku: p.sku })),

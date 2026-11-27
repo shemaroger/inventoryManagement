@@ -5,5 +5,7 @@ public enum NotificationType {
     STOCK_REQUEST_CREATED,
     STOCK_REQUEST_APPROVED,
     STOCK_REQUEST_REJECTED,
-    STOCK_REQUEST_ORDERED
+    STOCK_REQUEST_ORDERED,
+    // The accounting watchdog found a problem in the books.
+    ACCOUNTING_ALERT
 }

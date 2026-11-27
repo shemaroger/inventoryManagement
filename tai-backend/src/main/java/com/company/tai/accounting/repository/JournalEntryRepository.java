@@ -37,6 +37,10 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntry, Long
     // job (or a manual backfill) for an already-closed period is a no-op rather than a duplicate.
     boolean existsByReference(String reference);
 
+    long countByReferenceIn(java.util.Collection<String> references);
+
+    Optional<JournalEntry> findFirstByReference(String reference);
+
     Optional<JournalEntry> findByReversesEntryId(Long reversesEntryId);
 
     // Date of the most recent period-close entry: nothing may be posted on or before it by a reversal.

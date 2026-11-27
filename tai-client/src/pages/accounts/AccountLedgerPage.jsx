@@ -6,11 +6,12 @@ import Input from '../../components/ui/Input'
 import Table from '../../components/ui/Table'
 import { SkeletonRows } from '../../components/ui/Skeleton'
 import { ErrorState, EmptyState } from '../../components/ui/ListStates'
+import { todayIso } from '../../utils/dates'
 
 export default function AccountLedgerPage() {
   const { id } = useParams()
   const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(() => todayIso())
 
   const [ledger, setLedger] = useState(null)
   const [loading, setLoading] = useState(true)

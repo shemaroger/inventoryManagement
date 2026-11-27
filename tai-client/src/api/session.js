@@ -47,6 +47,13 @@ export function saveSession(token, user, remember) {
   store.setItem(USER_KEY, JSON.stringify(user))
 }
 
+// Replaces the stored user details (e.g. refreshed permissions), keeping the token where it is.
+export function updateStoredUser(user) {
+  for (const store of stores()) {
+    if (store.getItem(TOKEN_KEY)) store.setItem(USER_KEY, JSON.stringify(user))
+  }
+}
+
 export function clearSession() {
   for (const store of stores()) {
     store.removeItem(TOKEN_KEY)

@@ -62,6 +62,17 @@ public class AccountController {
         return ApiResponse.ok("Marked reconciled", null);
     }
 
+    // Ticks (or unticks) many lines at once — e.g. everything on one bank statement.
+    @PostMapping("/ledger-lines/reconcile")
+    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    public ApiResponse<Integer> reconcileMany(@RequestBody @jakarta.validation.Valid ReconcileLinesRequest request) {
+        return ApiResponse.ok("Lines updated", accountService.setReconciled(request.lineIds(), request.reconciled()));
+    }
+
+    public record ReconcileLinesRequest(@jakarta.validation.constraints.NotEmpty
+                                        @jakarta.validation.constraints.Size(max = 5000) java.util.List<Long> lineIds,
+                                        boolean reconciled) {}
+
     @PatchMapping("/ledger-lines/{lineId}/unreconcile")
     @PreAuthorize("hasAuthority('CASH_MANAGE')")
     public ApiResponse<Void> unreconcile(@PathVariable Long lineId) {

@@ -9,20 +9,39 @@ import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 import SearchableSelect from '../../components/ui/SearchableSelect'
 import QuickCreateCustomerModal from './QuickCreateCustomerModal'
+import PaidWithEditor from './PaidWithEditor'
+import { validatePaidWith } from './paidWith'
+import { accountsFor, useReceivingAccounts } from './receivingAccounts'
 import { saleDraftKey, readDraft, writeDraft } from './saleDraft'
 import { ErrorState } from '../../components/ui/ListStates'
+import { todayIso } from '../../utils/dates'
 
 const emptyLine = { productId: '', quantity: '', unitPrice: '', discountPercent: '0' }
+const emptyPart = { method: 'CASH', accountId: '', amount: '' }
+
+// The sale's payment lines as the form edits them. On a cash sale the last line takes the rest,
+// so changing the products doesn't leave the amounts out of step with the total.
+function paidWithFromSale(sale) {
+  const isCash = sale.paymentType === 'CASH'
+  let parts = (sale.paidWith || []).map((p) => ({ method: p.method, accountId: p.accountId ? String(p.accountId) : '', amount: String(Number(p.amount)) }))
+  if (parts.length === 0) {
+    const deposit = Number(sale.depositAmount || 0)
+    parts = [{ method: sale.depositMethod || 'CASH', accountId: sale.depositAccountId ? String(sale.depositAccountId) : '', amount: deposit > 0 ? String(deposit) : '' }]
+  }
+  if (isCash) parts[parts.length - 1] = { ...parts[parts.length - 1], amount: '' }
+  return parts
+}
 
 const EDITABLE = ['QUOTATION', 'CONFIRMED']
 
-const FORM_FIELDS = ['customerId', 'warehouseId', 'paymentType', 'saleDate', 'notes', 'depositAmount', 'depositMethod', 'lines']
+const FORM_FIELDS = ['customerId', 'warehouseId', 'paymentType', 'saleDate', 'notes', 'paidWith', 'lines']
 
 const sameForm = (a, b) => FORM_FIELDS.every((f) => JSON.stringify(a[f]) === JSON.stringify(b[f]))
 
 // Creates a quotation, or edits one (/sales/:id/edit) while nothing has moved yet.
 // "Partial" is a credit sale where part is paid straight away; it is sent as paymentType CREDIT
-// with a depositAmount, which the server records as a payment when the sale is completed.
+// with paidWith lines, which the server records as payments when the sale is completed.
+// paidWith is one line per way the customer pays now (part cash, part MoMo…).
 export default function SaleFormPage() {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -45,10 +64,10 @@ export default function SaleFormPage() {
   const [customerId, setCustomerId] = useState('')
   const [warehouseId, setWarehouseId] = useState('')
   const [paymentType, setPaymentType] = useState('CASH')
-  const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [saleDate, setSaleDate] = useState(() => todayIso())
   const [notes, setNotes] = useState('')
-  const [depositAmount, setDepositAmount] = useState('')
-  const [depositMethod, setDepositMethod] = useState('CASH')
+  const [paidWith, setPaidWith] = useState([{ ...emptyPart }])
+  const receivingAccounts = useReceivingAccounts()
   const [lines, setLines] = useState([{ ...emptyLine }])
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
@@ -56,7 +75,7 @@ export default function SaleFormPage() {
   const [customerModalOpen, setCustomerModalOpen] = useState(false)
   const [creatingCustomer, setCreatingCustomer] = useState(false)
 
-  const form = { customerId, warehouseId, paymentType, saleDate, notes, depositAmount, depositMethod, lines }
+  const form = { customerId, warehouseId, paymentType, saleDate, notes, paidWith, lines }
 
   function applyForm(f) {
     setCustomerId(f.customerId)
@@ -64,8 +83,7 @@ export default function SaleFormPage() {
     setPaymentType(f.paymentType)
     setSaleDate(f.saleDate)
     setNotes(f.notes)
-    setDepositAmount(f.depositAmount)
-    setDepositMethod(f.depositMethod)
+    setPaidWith(f.paidWith)
     setLines(f.lines)
     f.lines.forEach((l) => ensureStockLoaded(l.productId))
   }
@@ -102,7 +120,7 @@ export default function SaleFormPage() {
 
   useEffect(() => {
     if (isEdit) return
-    startFrom({ customerId: '', warehouseId: '', paymentType: 'CASH', saleDate: new Date().toISOString().slice(0, 10), notes: '', depositAmount: '', depositMethod: 'CASH', lines: [{ ...emptyLine }] })
+    startFrom({ customerId: '', warehouseId: '', paymentType: 'CASH', saleDate: todayIso(), notes: '', paidWith: [{ ...emptyPart }], lines: [{ ...emptyLine }] })
     // Runs once for a new quotation; startFrom only reads storage and sets state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEdit, draftKey])
@@ -129,8 +147,7 @@ export default function SaleFormPage() {
           customerId: String(sale.customerId),
           warehouseId: String(sale.warehouseId),
           paymentType: sale.paymentType === 'CREDIT' && deposit > 0 ? 'PARTIAL' : sale.paymentType,
-          depositAmount: deposit > 0 ? String(deposit) : '',
-          depositMethod: sale.depositMethod || 'CASH',
+          paidWith: paidWithFromSale(sale),
           saleDate: sale.saleDate,
           notes: sale.notes || '',
           lines: sale.lines.map((l) => ({
@@ -258,8 +275,10 @@ export default function SaleFormPage() {
   const vatAmount = netTotal * 0.18
   const grandTotal = netTotal + vatAmount
   const isPartial = paymentType === 'PARTIAL'
-  const deposit = Number(depositAmount) || 0
+  const deposit = isPartial ? paidWith.reduce((sum, p) => sum + (Number(p.amount) || 0), 0) : 0
   const remaining = Math.max(grandTotal - deposit, 0)
+  // A number or account must be chosen once the company has listed any for that method.
+  const needsAccount = (p) => accountsFor(receivingAccounts, p.method, p.accountId).length > 0
 
   function validate() {
     const next = {}
@@ -270,9 +289,8 @@ export default function SaleFormPage() {
       if (!l.productId) next[`line-${i}-product`] = 'Required'
       if (!l.quantity || Number(l.quantity) <= 0) next[`line-${i}-qty`] = 'Required'
     })
-    if (isPartial) {
-      if (deposit <= 0) next.depositAmount = 'Enter how much is paid now'
-      else if (deposit >= Math.round(grandTotal * 100) / 100) next.depositAmount = 'Must be less than the total — use Cash if paid in full'
+    if (isPartial || paymentType === 'CASH') {
+      Object.assign(next, validatePaidWith(paidWith, { cashSale: paymentType === 'CASH', total: grandTotal, needsAccount }))
     }
     setErrors(next)
     return Object.keys(next).length === 0
@@ -289,8 +307,16 @@ export default function SaleFormPage() {
         warehouseId: Number(warehouseId),
         saleDate,
         paymentType: isPartial ? 'CREDIT' : paymentType,
-        depositAmount: isPartial ? deposit : 0,
-        depositMethod: isPartial ? depositMethod : null,
+        // How the money paid now arrives: the whole of a cash sale, or the partial amount — split
+        // across as many methods as the customer used.
+        paidWith:
+          isPartial || paymentType === 'CASH'
+            ? paidWith.map((p) => ({
+                method: p.method,
+                accountId: needsAccount(p) && p.accountId ? Number(p.accountId) : null,
+                amount: paymentType === 'CASH' && (paidWith.length === 1 || p.amount === '') ? null : Number(p.amount),
+              }))
+            : [],
         notes: notes.trim() || null,
         lines: lines.map((l) => ({
           productId: Number(l.productId),
@@ -391,27 +417,22 @@ export default function SaleFormPage() {
           <Input label="Sale date" type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} />
         </div>
 
+        {paymentType === 'CASH' && (
+          <div className="animate-tai-fade-in-up space-y-2">
+            <PaidWithEditor parts={paidWith} onChange={setPaidWith} cashSale total={grandTotal} accounts={receivingAccounts} errors={errors} />
+            <p className="text-xs text-navy-500">
+              Mobile money and bank transfers are recorded in the Bank account, cash in the Cash account.
+            </p>
+          </div>
+        )}
+
         {isPartial && (
           <div className="animate-tai-fade-in-up rounded-xl border border-orange-200 bg-orange-50/60 p-4">
             <p className="flex items-center gap-2 text-sm font-semibold text-navy-800">
               <Wallet size={16} className="text-orange-600" /> Partial payment
             </p>
-            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input
-                label="Amount paid now"
-                type="number"
-                step="0.01"
-                min="0"
-                value={depositAmount}
-                onChange={(e) => setDepositAmount(e.target.value)}
-                error={errors.depositAmount}
-                placeholder="0.00"
-              />
-              <Select label="Paid by" value={depositMethod} onChange={(e) => setDepositMethod(e.target.value)}>
-                <option value="CASH">Cash</option>
-                <option value="MOBILE_MONEY">Mobile money</option>
-                <option value="BANK_TRANSFER">Bank transfer</option>
-              </Select>
+            <div className="mt-3">
+              <PaidWithEditor parts={paidWith} onChange={setPaidWith} cashSale={false} total={grandTotal} accounts={receivingAccounts} errors={errors} />
             </div>
             <p className="mt-2 text-xs text-navy-500">
               Recorded as received when the sale is completed. The rest goes on the customer's account and counts against their credit limit.

@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { MotionConfig } from 'framer-motion'
 import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './components/ui/ToastProvider'
@@ -39,7 +39,10 @@ import AccountsList from './pages/accounts/AccountsList'
 import AccountLedgerPage from './pages/accounts/AccountLedgerPage'
 import JournalEntriesList from './pages/journalEntries/JournalEntriesList'
 import JournalEntryFormPage from './pages/journalEntries/JournalEntryFormPage'
-import CashManagementPage from './pages/cash/CashManagementPage'
+import ExpensesPage from './pages/expenses/ExpensesPage'
+import FixedAssetsPage from './pages/fixedAssets/FixedAssetsPage'
+import AccountingHealthPage from './pages/accountingHealth/AccountingHealthPage'
+import OpeningBalancesPage from './pages/openingBalances/OpeningBalancesPage'
 import BankReconciliationPage from './pages/cash/BankReconciliationPage'
 import VatReportPage from './pages/vat/VatReportPage'
 import ProfitLossPage from './pages/financials/ProfitLossPage'
@@ -104,7 +107,11 @@ export default function App() {
               <Route path="/accounts/:id/ledger" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><AccountLedgerPage /></ProtectedRoute>} />
               <Route path="/journal-entries" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><JournalEntriesList /></ProtectedRoute>} />
               <Route path="/journal-entries/new" element={<ProtectedRoute perm="JOURNAL_POST"><JournalEntryFormPage /></ProtectedRoute>} />
-              <Route path="/cash/expenditures" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><CashManagementPage /></ProtectedRoute>} />
+              <Route path="/expenses" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><ExpensesPage /></ProtectedRoute>} />
+              <Route path="/fixed-assets" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><FixedAssetsPage /></ProtectedRoute>} />
+              <Route path="/accounting-health" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><AccountingHealthPage /></ProtectedRoute>} />
+              <Route path="/opening-balances" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><OpeningBalancesPage /></ProtectedRoute>} />
+              <Route path="/cash/expenditures" element={<Navigate to="/expenses" replace />} />
               <Route path="/cash/reconciliation" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><BankReconciliationPage /></ProtectedRoute>} />
               <Route path="/reports/vat" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><VatReportPage /></ProtectedRoute>} />
               <Route path="/reports/profit-loss" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><ProfitLossPage /></ProtectedRoute>} />

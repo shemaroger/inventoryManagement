@@ -13,7 +13,7 @@ const GROUPS = [
   { label: 'Inventory', codes: ['PRODUCT_VIEW', 'PRODUCT_CREATE', 'PRODUCT_UPDATE', 'PRODUCT_DELETE', 'CATALOG_MANAGE', 'STOCK_ADJUST', 'STOCK_RECEIVE', 'STOCK_REQUEST_CREATE', 'STOCK_REQUEST_APPROVE', 'RETURN_PROCESS'] },
   { label: 'Sales', codes: ['SALE_VIEW', 'SALE_CREATE', 'SALE_REVERSE', 'SALE_CREDIT_OVERRIDE', 'CUSTOMER_MANAGE', 'PAYMENT_RECORD'] },
   { label: 'Purchasing', codes: ['PURCHASE_VIEW', 'PURCHASE_MANAGE', 'SUPPLIER_PAYMENT_RECORD'] },
-  { label: 'Accounting', codes: ['ACCOUNTING_VIEW', 'ACCOUNT_MANAGE', 'JOURNAL_POST', 'PERIOD_CLOSE', 'CASH_MANAGE'] },
+  { label: 'Accounting', codes: ['ACCOUNTING_VIEW', 'ACCOUNT_MANAGE', 'JOURNAL_POST', 'PERIOD_CLOSE', 'CASH_MANAGE', 'ASSET_MANAGE'] },
   { label: 'Reports', codes: ['REPORT_VIEW', 'FINANCIAL_REPORT_VIEW'] },
   { label: 'Administration', codes: ['USER_VIEW', 'USER_MANAGE', 'USER_INVITE', 'ROLE_MANAGE', 'SETTINGS_MANAGE', 'AUDIT_VIEW'] },
 ]
@@ -59,6 +59,8 @@ export default function RolesPermissionsPage() {
 
   useEffect(() => {
     load()
+    // Load once on open; load() is redefined each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const selected = roles.find((r) => r.id === selectedId)

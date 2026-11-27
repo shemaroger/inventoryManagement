@@ -11,5 +11,6 @@ public record SalePaymentRequest(
         @NotNull @Positive BigDecimal amount,
         LocalDate paymentDate,
         @NotNull SalePaymentMethod paymentMethod,
+        Long accountId,
         String notes
 ) {}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, BookText } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
@@ -33,7 +33,9 @@ export default function JournalEntriesList() {
   const { can } = useAuth()
   const canPost = can('JOURNAL_POST')
   const { showToast } = useToast()
-  const [openEntryId, setOpenEntryId] = useState(null)
+  // ?entry=<id> opens that entry straight away (linked from an expense).
+  const [searchParams] = useSearchParams()
+  const [openEntryId, setOpenEntryId] = useState(() => Number(searchParams.get('entry')) || null)
   const [reloadKey, setReloadKey] = useState(0)
 
   const [entries, setEntries] = useState([])

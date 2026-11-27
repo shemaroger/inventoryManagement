@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import axiosClient from '../../api/axiosClient'
 import Modal from '../../components/ui/Modal'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
@@ -46,6 +47,29 @@ export default function StockAdjustmentModal({
     setError(null)
   }, [open, initialProductId, initialWarehouseId, initialAdjustmentType])
 
+  // Recount: what the system currently holds here, to show the difference the count makes.
+  const isRecount = adjustmentType === 'RECOUNT'
+  const [systemQty, setSystemQty] = useState(null)
+  useEffect(() => {
+    if (!open || !isRecount || !productId || !warehouseId) {
+      setSystemQty(null)
+      return
+    }
+    let cancelled = false
+    axiosClient
+      .get(`/stock/product/${productId}`)
+      .then((res) => {
+        if (cancelled) return
+        const item = res.data.data.find((s) => String(s.warehouseId) === String(warehouseId))
+        setSystemQty(item ? Number(item.quantity) : 0)
+      })
+      .catch(() => !cancelled && setSystemQty(null))
+    return () => {
+      cancelled = true
+    }
+  }, [open, isRecount, productId, warehouseId])
+  const difference = isRecount && systemQty != null && quantity !== '' ? Number(quantity) - systemQty : null
+
   const selectedProduct = products.find((p) => String(p.id) === String(productId))
   const selectedWarehouse = warehouses.find((w) => String(w.id) === String(warehouseId))
 
@@ -55,7 +79,16 @@ export default function StockAdjustmentModal({
       setError('Product and warehouse are required')
       return
     }
-    if (!quantity || Number(quantity) <= 0) {
+    if (isRecount) {
+      if (quantity === '' || Number(quantity) < 0) {
+        setError('Enter the quantity you counted (0 if none are left)')
+        return
+      }
+      if (difference === 0) {
+        setError('The count matches the system — nothing to adjust')
+        return
+      }
+    } else if (!quantity || Number(quantity) <= 0) {
       setError('Enter a quantity greater than zero')
       return
     }
@@ -125,13 +158,28 @@ export default function StockAdjustmentModal({
         </Select>
 
         <Input
-          label="Quantity"
+          label={isRecount ? 'Quantity counted on the shelf' : 'Quantity'}
           type="number"
           step="0.01"
           min="0"
           value={quantity}
           onChange={(e) => setQuantity(e.target.value)}
         />
+        {isRecount && (
+          <p className="-mt-2 text-xs text-navy-500">
+            {systemQty == null
+              ? 'Enter the total you counted. Stock will be set to that number.'
+              : <>
+                  System has <span className="font-semibold tabular-nums">{systemQty}</span> here.
+                  {difference != null && difference !== 0 && (
+                    <span className={`ml-1 font-semibold ${difference > 0 ? 'text-green-700' : 'text-red-600'}`}>
+                      {difference > 0 ? `+${difference} found` : `${difference} missing`}
+                    </span>
+                  )}
+                  {difference === 0 && <span className="ml-1 font-semibold text-navy-700">Matches — nothing to change.</span>}
+                </>}
+          </p>
+        )}
 
         <Input label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
 

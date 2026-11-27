@@ -1,3 +1,16 @@
+# TAI — Trade, Accounts & Inventory
+
+Mapleco's business system, with one place for:
+
+- **Trade** — quotations, sales, invoices, customers, purchase orders and suppliers
+- **Accounts** — double-entry journal, cash, customer and supplier payments, financial reports
+- **Inventory** — stock across warehouses, transfers, adjustments, reorder suggestions and stock requests
+
+The letters A and I also stand for the built-in intelligence: demand forecasts, the purchase-order
+copilot, anomaly detection and plain-language questions.
+
+---
+
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.

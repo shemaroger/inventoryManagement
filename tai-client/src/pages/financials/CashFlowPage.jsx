@@ -5,10 +5,10 @@ import Input from '../../components/ui/Input'
 import Button from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ListStates'
 import Skeleton from '../../components/ui/Skeleton'
+import { todayIso, firstOfMonthIso } from '../../utils/dates'
 
 function firstOfMonth() {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
+  return firstOfMonthIso()
 }
 
 // Cash out shown in brackets, the usual accounting convention.
@@ -26,7 +26,7 @@ const SECTIONS = [
 
 export default function CashFlowPage() {
   const [startDate, setStartDate] = useState(firstOfMonth())
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(() => todayIso())
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)

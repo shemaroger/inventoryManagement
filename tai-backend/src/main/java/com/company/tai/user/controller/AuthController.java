@@ -35,6 +35,15 @@ public class AuthController {
         return ApiResponse.ok("Login successful", authService.verifyOtp(request));
     }
 
+    // Who is signed in and what they may do right now (the token stays the same).
+    @GetMapping("/session")
+    public ApiResponse<AuthResponse> session(java.security.Principal principal) {
+        if (principal == null) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Not signed in");
+        }
+        return ApiResponse.ok(authService.currentSession(principal.getName()));
+    }
+
     @PostMapping("/resend-otp")
     public ApiResponse<LoginChallengeResponse> resendOtp(@Valid @RequestBody ChallengeTokenRequest request) {
         return ApiResponse.ok("A new verification code has been sent", authService.resendOtp(request.challengeToken()));

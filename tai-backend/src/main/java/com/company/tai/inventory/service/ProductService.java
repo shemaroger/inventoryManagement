@@ -35,6 +35,7 @@ public class ProductService {
     private final UnitRepository unitRepository;
     private final StockItemRepository stockItemRepository;
     private final Path uploadBasePath;
+    private final com.company.tai.accounting.service.JournalService journalService;
 
     public ProductService(
             ProductRepository productRepository,
@@ -42,7 +43,9 @@ public class ProductService {
             BrandRepository brandRepository,
             UnitRepository unitRepository,
             StockItemRepository stockItemRepository,
+            com.company.tai.accounting.service.JournalService journalService,
             @Value("${app.upload.base-path}") String uploadBasePath) {
+        this.journalService = journalService;
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
         this.brandRepository = brandRepository;
@@ -96,11 +99,21 @@ public class ProductService {
         product.setCategory(request.categoryId() != null ? findCategory(request.categoryId()) : null);
         product.setBrand(request.brandId() != null ? findBrand(request.brandId()) : null);
         product.setUnit(request.unitId() != null ? findUnit(request.unitId()) : null);
+        revalueStock(product, request.costPrice());
         product.setCostPrice(request.costPrice());
         product.setSellingPrice(request.sellingPrice());
         product.setReorderLevel(request.reorderLevel() != null ? request.reorderLevel() : BigDecimal.ZERO);
 
         return toDto(product);
+    }
+
+    // The stock already on hand takes the new cost price, so its value in the books changes too.
+    private void revalueStock(Product product, BigDecimal newCost) {
+        BigDecimal oldCost = product.getCostPrice() == null ? BigDecimal.ZERO : product.getCostPrice();
+        if (newCost == null || newCost.compareTo(oldCost) == 0) return;
+        BigDecimal onHand = stockItemRepository.findByProductId(product.getId()).stream()
+                .map(s -> s.getQuantity()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (onHand.signum() > 0) journalService.postInventoryRevaluation(product.getName(), onHand, oldCost, newCost);
     }
 
     @Transactional

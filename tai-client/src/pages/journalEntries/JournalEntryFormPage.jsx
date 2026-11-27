@@ -6,6 +6,7 @@ import { useToast } from '../../components/ui/ToastProvider'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import SearchableSelect from '../../components/ui/SearchableSelect'
+import { todayIso } from '../../utils/dates'
 
 const emptyLine = { accountId: '', debitAmount: '', creditAmount: '' }
 
@@ -14,7 +15,7 @@ export default function JournalEntryFormPage() {
   const { showToast } = useToast()
 
   const [accounts, setAccounts] = useState([])
-  const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [entryDate, setEntryDate] = useState(() => todayIso())
   const [description, setDescription] = useState('')
   const [reference, setReference] = useState('')
   const [lines, setLines] = useState([{ ...emptyLine }, { ...emptyLine }])
@@ -72,7 +73,7 @@ export default function JournalEntryFormPage() {
 
     setSaving(true)
     try {
-      const res = await axiosClient.post('/journal-entries', {
+      await axiosClient.post('/journal-entries', {
         entryDate,
         description: description.trim(),
         reference: reference.trim() || null,

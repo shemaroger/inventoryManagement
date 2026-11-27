@@ -6,7 +6,6 @@ import { useToast } from '../../components/ui/ToastProvider'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
-import { SkeletonRows } from '../../components/ui/Skeleton'
 import { ErrorState } from '../../components/ui/ListStates'
 
 // Used only if the roles list can't be loaded (e.g. the user lacks ROLE_MANAGE).

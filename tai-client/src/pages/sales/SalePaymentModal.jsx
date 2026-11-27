@@ -3,11 +3,17 @@ import Modal from '../../components/ui/Modal'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 import Button from '../../components/ui/Button'
+import ReceivingAccountSelect from './ReceivingAccountSelect'
+import { accountsFor, useReceivingAccounts } from './receivingAccounts'
+import { todayIso } from '../../utils/dates'
 
 export default function SalePaymentModal({ open, onClose, onSubmit, saving }) {
   const [amount, setAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('CASH')
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [accountId, setAccountId] = useState('')
+  const [accountError, setAccountError] = useState(null)
+  const accounts = useReceivingAccounts()
+  const [paymentDate, setPaymentDate] = useState(() => todayIso())
   const [notes, setNotes] = useState('')
   const [error, setError] = useState(null)
 
@@ -15,7 +21,9 @@ export default function SalePaymentModal({ open, onClose, onSubmit, saving }) {
     if (open) {
       setAmount('')
       setPaymentMethod('CASH')
-      setPaymentDate(new Date().toISOString().slice(0, 10))
+      setAccountId('')
+      setAccountError(null)
+      setPaymentDate(todayIso())
       setNotes('')
       setError(null)
     }
@@ -27,9 +35,15 @@ export default function SalePaymentModal({ open, onClose, onSubmit, saving }) {
       setError('Enter a valid amount')
       return
     }
+    const needsAccount = accountsFor(accounts, paymentMethod, accountId).length > 0
+    if (needsAccount && !accountId) {
+      setAccountError(paymentMethod === 'MOBILE_MONEY' ? 'Choose the number that received it' : 'Choose the account that received it')
+      return
+    }
     onSubmit({
       amount: Number(amount),
       paymentMethod,
+      accountId: needsAccount ? Number(accountId) : null,
       paymentDate,
       notes: notes.trim() || null,
     })
@@ -53,11 +67,18 @@ export default function SalePaymentModal({ open, onClose, onSubmit, saving }) {
     >
       <form id="sale-payment-form" onSubmit={handleSubmit} className="space-y-4">
         <Input label="Amount" type="number" step="0.01" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} error={error} />
-        <Select label="Payment method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+        <Select label="Payment method" value={paymentMethod} onChange={(e) => { setPaymentMethod(e.target.value); setAccountId(''); setAccountError(null) }}>
           <option value="CASH">Cash</option>
           <option value="MOBILE_MONEY">Mobile money</option>
           <option value="BANK_TRANSFER">Bank transfer</option>
         </Select>
+        <ReceivingAccountSelect
+          accounts={accounts}
+          method={paymentMethod}
+          value={accountId}
+          onChange={(v) => { setAccountId(v); setAccountError(null) }}
+          error={accountError}
+        />
         <Input label="Payment date" type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} />
         <Input label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
       </form>

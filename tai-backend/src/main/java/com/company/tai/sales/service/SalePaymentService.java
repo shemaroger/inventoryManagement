@@ -3,6 +3,7 @@ package com.company.tai.sales.service;
 import com.company.tai.accounting.service.JournalService;
 import com.company.tai.common.exception.BusinessRuleException;
 import com.company.tai.common.exception.ResourceNotFoundException;
+import com.company.tai.company.service.PaymentAccountService;
 import com.company.tai.returns.service.SalesReturnService;
 import com.company.tai.sales.dto.SalePaymentDto;
 import com.company.tai.sales.dto.SalePaymentRequest;
@@ -29,7 +30,9 @@ public class SalePaymentService {
     private final SaleRepository saleRepository;
     private final JournalService journalService;
     private final SalesReturnService salesReturnService;
+    private final PaymentAccountService paymentAccountService;
 
+    @Transactional(readOnly = true)
     public List<SalePaymentDto> listForSale(Long saleId) {
         return salePaymentRepository.findBySaleIdOrderByPaymentDateDesc(saleId)
                 .stream().map(this::toDto).toList();
@@ -62,6 +65,7 @@ public class SalePaymentService {
                 .amount(request.amount())
                 .paymentDate(request.paymentDate() != null ? request.paymentDate() : LocalDate.now())
                 .paymentMethod(request.paymentMethod())
+                .account(paymentAccountService.resolveReceiving(request.paymentMethod(), request.accountId(), null))
                 .notes(request.notes())
                 .build();
 
@@ -77,7 +81,10 @@ public class SalePaymentService {
 
     private SalePaymentDto toDto(SalePayment p) {
         return new SalePaymentDto(
-                p.getId(), p.getSale().getId(), p.getAmount(), p.getPaymentDate(), p.getPaymentMethod(), p.getNotes()
+                p.getId(), p.getSale().getId(), p.getAmount(), p.getPaymentDate(), p.getPaymentMethod(),
+                p.getAccount() != null ? p.getAccount().getId() : null,
+                p.getAccount() != null ? p.getAccount().label() : null,
+                p.getNotes()
         );
     }
 }

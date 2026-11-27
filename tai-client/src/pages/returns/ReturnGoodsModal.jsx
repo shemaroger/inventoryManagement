@@ -4,6 +4,7 @@ import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 import Button from '../../components/ui/Button'
 import { CONDITION_LABEL } from './returnLabels'
+import { todayIso } from '../../utils/dates'
 
 /**
  * Shared by customer returns (with a per-line RESTOCK/DAMAGED condition) and returns to
@@ -28,7 +29,7 @@ export default function ReturnGoodsModal({
   const [conditions, setConditions] = useState({})
   const [refundMethod, setRefundMethod] = useState('')
   const [reason, setReason] = useState('')
-  const [returnDate, setReturnDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [returnDate, setReturnDate] = useState(() => todayIso())
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -37,7 +38,7 @@ export default function ReturnGoodsModal({
       setConditions({})
       setRefundMethod(refundOptions[0]?.value || '')
       setReason('')
-      setReturnDate(new Date().toISOString().slice(0, 10))
+      setReturnDate(todayIso())
       setError(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,7 +145,7 @@ export default function ReturnGoodsModal({
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </Select>
-          <Input label="Return date" type="date" value={returnDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setReturnDate(e.target.value)} />
+          <Input label="Return date" type="date" value={returnDate} max={todayIso()} onChange={(e) => setReturnDate(e.target.value)} />
         </div>
         <Input label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Wrong size delivered" maxLength={500} />
 

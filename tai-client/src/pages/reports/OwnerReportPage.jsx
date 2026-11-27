@@ -34,6 +34,7 @@ import Badge from '../../components/ui/Badge'
 import { SkeletonRows } from '../../components/ui/Skeleton'
 import { ErrorState, EmptyState } from '../../components/ui/ListStates'
 import DailyRecordsPanel from './DailyRecordsPanel'
+import { todayIso, firstOfMonthIso } from '../../utils/dates'
 
 const PIE_COLORS = ['#e2690a', '#102540', '#4a6b95', '#f5811f', '#7e9bbd', '#bd5407']
 
@@ -47,8 +48,7 @@ const REPORT_KINDS = [
 const ALL_KINDS = REPORT_KINDS.reduce((acc, k) => ({ ...acc, [k.key]: true }), {})
 
 function firstOfMonth() {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
+  return firstOfMonthIso()
 }
 
 function fmt(n) {
@@ -115,7 +115,7 @@ function SectionCard({ title, icon: Icon, children }) {
 
 export default function OwnerReportPage() {
   const [startDate, setStartDate] = useState(firstOfMonth())
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(() => todayIso())
 
   const [report, setReport] = useState(null)
   const [dailyRecords, setDailyRecords] = useState(null)

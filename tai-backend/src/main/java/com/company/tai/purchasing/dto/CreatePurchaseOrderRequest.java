@@ -17,5 +17,8 @@ public record CreatePurchaseOrderRequest(
         // are on-account, and this keeps older callers (e.g. ReorderSuggestionService) working
         // without forcing every call site to specify it explicitly.
         PurchasePaymentType paymentType,
+        // CASH only: cash, mobile money or bank transfer (empty = cash), and from which account.
+        com.company.tai.sales.entity.SalePaymentMethod paidMethod,
+        Long paidAccountId,
         @NotEmpty @Valid List<PurchaseOrderLineRequest> lines
 ) {}

@@ -69,8 +69,16 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
       .get('/stock-requests/summary')
       .then((res) => setCounts((c) => ({ ...c, stockRequests: res.data.data.pendingCount })))
       .catch(() => {})
-    // Re-read whenever a new notification lands — it usually means a request was raised or approved.
-  }, [latestId])
+    // Open accounting problems that need attention (not the info-only ones).
+    if (can('ACCOUNTING_VIEW')) {
+      axiosClient
+        .get('/accounting-health/summary')
+        .then((res) => setCounts((c) => ({ ...c, accountingAlerts: res.data.data.critical + res.data.data.warning })))
+        .catch(() => {})
+    }
+    // Re-read whenever a new notification lands — it usually means a request was raised, approved,
+    // or the accounting checks found something — and when the user's permissions change.
+  }, [latestId, can])
 
   const sections = useMemo(() => visibleSections(can), [can])
 
@@ -146,7 +154,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-semibold leading-tight tracking-tight">Mapleco</p>
-              <p className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-orange-300/90">TAI Inventory</p>
+              <p className="truncate text-[11px] font-medium uppercase tracking-[0.12em] text-orange-300/90" title="TAI — Trade, Accounts & Inventory">TAI Inventory</p>
             </div>
           )}
           {!collapsed && (

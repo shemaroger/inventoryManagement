@@ -7,6 +7,7 @@ import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import { SkeletonRows } from '../../components/ui/Skeleton'
 import { ErrorState } from '../../components/ui/ListStates'
+import ReceivingAccountsCard from './ReceivingAccountsCard'
 
 const emptyForm = {
   legalName: '',
@@ -209,6 +210,8 @@ export default function CompanyProfilePage() {
           </p>
         )}
       </form>
+
+      <ReceivingAccountsCard canEdit={canEdit} />
     </div>
   )
 }

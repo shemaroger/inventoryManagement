@@ -58,6 +58,7 @@ public class JournalService {
     private static final String SALES_RETURNS = "4100";
     private static final String COST_OF_GOODS_SOLD = "5000";
     private static final String INVENTORY_SHRINKAGE = "5200";
+    private static final String INVENTORY_REVALUATION = "5210";
     private static final String RETAINED_EARNINGS = "3100";
 
     // These two adjustment types move stock between warehouses but never change the total
@@ -84,35 +85,106 @@ public class JournalService {
 
     @Transactional
     public JournalEntryDto createManualEntry(CreateJournalEntryRequest request) {
+        assertPeriodOpen(request.entryDate());
         List<JournalEntryLine> lines = buildLines(request.lines());
         JournalEntry entry = persistBalanced(request.entryDate(), request.description(), request.reference(),
                 JournalSourceType.MANUAL, null, lines);
         return toDto(entry);
     }
 
-    // The "Cash Management" quick-expense entry point: staff pick an expense account and where
-    // the money came from, without needing to know this is really a Debit Expense / Credit
-    // Cash-or-Bank double-entry underneath. Still funnels through persistBalanced() like
-    // everything else, so it's just as protected by the balanced-entry invariant.
+    // A business expense (see ExpenseService): the category goes up by the amount before VAT,
+    // Input VAT by the reclaimed VAT, and Cash or Bank (mobile money and transfers) goes down by
+    // what was paid. Linked to the expense through sourceId.
     @Transactional
-    public JournalEntryDto postCashExpenditure(CashExpenditureRequest request) {
-        Account expenseAccount = accountService.findOrThrow(request.expenseAccountId());
-        if (expenseAccount.getAccountType() != AccountType.EXPENSE) {
-            throw new BusinessRuleException("Account " + expenseAccount.getCode() + " (" + expenseAccount.getName()
-                    + ") is not an EXPENSE account");
-        }
-        if (!expenseAccount.isActive()) {
-            throw new BusinessRuleException("Account " + expenseAccount.getCode() + " (" + expenseAccount.getName()
-                    + ") is inactive and cannot be posted to");
-        }
-        Account sourceAccount = accountService.findByCode("BANK".equalsIgnoreCase(request.paymentSource()) ? BANK : CASH);
+    public JournalEntry postExpenseEntry(LocalDate date, String description, String reference, Long expenseId,
+                                         Account category, BigDecimal amount, BigDecimal vatAmount, boolean paidInCash) {
+        assertPeriodOpen(date);
+        List<JournalEntryLine> lines = new ArrayList<>();
+        lines.add(debitLine(category, amount.subtract(vatAmount)));
+        if (vatAmount.signum() > 0) lines.add(debitLine(accountService.findByCode(INPUT_VAT), vatAmount));
+        lines.add(creditLine(accountService.findByCode(paidInCash ? CASH : BANK), amount));
+        return persistBalanced(date, description, reference, JournalSourceType.EXPENSE, expenseId, lines);
+    }
 
-        List<JournalEntryLine> lines = List.of(
-                debitLine(expenseAccount, request.amount()),
-                creditLine(sourceAccount, request.amount())
-        );
-        JournalEntry entry = persistBalanced(request.date(), request.description(), null, JournalSourceType.EXPENSE, null, lines);
-        return toDto(entry);
+    // Undoes an expense's entry when the expense is voided.
+    @Transactional
+    public JournalEntry reverseExpenseEntry(JournalEntry original, String reason) {
+        LocalDate date = LocalDate.now();
+        assertPeriodOpen(date);
+        if (journalEntryRepository.findByReversesEntryId(original.getId()).isPresent()) {
+            throw new BusinessRuleException("Journal entry #" + original.getId() + " was already reversed");
+        }
+        return persistBalanced(date, "Void of " + original.getReference() + " (" + original.getDescription() + "): " + reason.trim(),
+                "Void of " + original.getReference(), JournalSourceType.REVERSAL, original.getId(), swapped(original),
+                original);
+    }
+
+    // An entry built elsewhere (fixed assets): checked for a closed period, then balanced as usual.
+    @Transactional
+    public JournalEntry postEntry(LocalDate date, String description, String reference, JournalSourceType sourceType,
+                                  Long sourceId, List<JournalEntryLine> lines) {
+        assertPeriodOpen(date);
+        return persistBalanced(date, description, reference, sourceType, sourceId,
+                lines.stream().filter(l -> l.getDebitAmount().signum() != 0 || l.getCreditAmount().signum() != 0)
+                        .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));
+    }
+
+    // Reverses an entry made by another module (e.g. a fixed asset registered by mistake).
+    @Transactional
+    public JournalEntry reverseOwnedEntry(JournalEntry original, String reason) {
+        LocalDate date = LocalDate.now();
+        assertPeriodOpen(date);
+        return persistBalanced(date, "Void of " + original.getReference() + ": " + reason.trim(),
+                "Void of " + original.getReference(), JournalSourceType.REVERSAL, original.getId(), swapped(original), original);
+    }
+
+    public static JournalEntryLine debit(Account account, BigDecimal amount) {
+        return JournalEntryLine.builder().account(account).debitAmount(amount).creditAmount(BigDecimal.ZERO).build();
+    }
+
+    public static JournalEntryLine credit(Account account, BigDecimal amount) {
+        return JournalEntryLine.builder().account(account).debitAmount(BigDecimal.ZERO).creditAmount(amount).build();
+    }
+
+    // A product's cost price changed while it was in stock: the stock is revalued so the
+    // Inventory account still equals stock × cost price. Up: Inventory up against Inventory
+    // Revaluation (a gain); down: the reverse (a loss).
+    @Transactional
+    public void postInventoryRevaluation(String productName, BigDecimal quantity, BigDecimal oldCost, BigDecimal newCost) {
+        BigDecimal change = newCost.subtract(oldCost).multiply(quantity).setScale(2, java.math.RoundingMode.HALF_UP);
+        if (change.signum() == 0) return;
+        Account inventory = accountService.findByCode(INVENTORY);
+        Account revaluation = accountService.findByCode(INVENTORY_REVALUATION);
+        List<JournalEntryLine> lines = change.signum() > 0
+                ? List.of(debitLine(inventory, change), creditLine(revaluation, change))
+                : List.of(debitLine(revaluation, change.negate()), creditLine(inventory, change.negate()));
+        postEntry(LocalDate.now(), "Cost price of " + productName + " changed " + oldCost.toPlainString() + " → " + newCost.toPlainString()
+                        + " (" + quantity.stripTrailingZeros().toPlainString() + " in stock)",
+                "Revaluation", JournalSourceType.ADJUSTMENT, null, new ArrayList<>(lines));
+    }
+
+    // Nothing may be dated on or before the end of the last closed period.
+    public void assertPeriodOpen(LocalDate date) {
+        journalEntryRepository.findLatestClosingDate().ifPresent(closedThrough -> {
+            if (!date.isAfter(closedThrough)) {
+                throw new BusinessRuleException("The books are closed through " + closedThrough + " — use a date after that");
+            }
+        });
+    }
+
+    private List<JournalEntryLine> swapped(JournalEntry original) {
+        return new ArrayList<>(original.getLines().stream()
+                .map(l -> JournalEntryLine.builder()
+                        .account(l.getAccount())
+                        .debitAmount(l.getCreditAmount())
+                        .creditAmount(l.getDebitAmount())
+                        .build())
+                .toList());
+    }
+
+    // An expense's entry is undone by voiding the expense, so the two stay in step.
+    private static boolean ownedByExpense(JournalEntry entry) {
+        return entry.getSourceType() == JournalSourceType.EXPENSE && entry.getSourceId() != null;
     }
 
     // Period-end closing: zeroes every Revenue/Expense account's movement for the period into
@@ -161,7 +233,7 @@ public class JournalService {
     }
 
     private BigDecimal accountPeriodBalance(Long accountId, LocalDate startDate, LocalDate endDate, boolean debitNormal) {
-        List<JournalEntryLine> lines = journalEntryLineRepository.findByAccountAndDateRange(accountId, startDate, endDate);
+        List<JournalEntryLine> lines = journalEntryLineRepository.findTradingByAccountAndDateRange(accountId, startDate, endDate);
         BigDecimal totalDebit = lines.stream().map(JournalEntryLine::getDebitAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalCredit = lines.stream().map(JournalEntryLine::getCreditAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         return debitNormal ? totalDebit.subtract(totalCredit) : totalCredit.subtract(totalDebit);
@@ -182,6 +254,10 @@ public class JournalService {
         if (!REVERSIBLE.contains(original.getSourceType())) {
             throw new BusinessRuleException(notReversibleReason(original));
         }
+        if (ownedByExpense(original)) {
+            throw new BusinessRuleException("This entry belongs to expense " + original.getReference()
+                    + " — void the expense on the Expenses page instead");
+        }
         journalEntryRepository.findByReversesEntryId(id).ifPresent(existing -> {
             throw new BusinessRuleException("Journal entry #" + id + " was already reversed by entry #" + existing.getId());
         });
@@ -199,16 +275,10 @@ public class JournalService {
             }
         });
 
-        List<JournalEntryLine> lines = original.getLines().stream()
-                .map(l -> JournalEntryLine.builder()
-                        .account(l.getAccount())
-                        .debitAmount(l.getCreditAmount())
-                        .creditAmount(l.getDebitAmount())
-                        .build())
-                .toList();
+        List<JournalEntryLine> lines = swapped(original);
         JournalEntry reversal = persistBalanced(date,
                 "Reversal of #" + original.getId() + " (" + original.getDescription() + "): " + request.reason().trim(),
-                "Reversal of JE #" + original.getId(), JournalSourceType.REVERSAL, original.getId(), new ArrayList<>(lines),
+                "Reversal of JE #" + original.getId(), JournalSourceType.REVERSAL, original.getId(), lines,
                 original);
         return toDto(reversal);
     }
@@ -221,6 +291,9 @@ public class JournalService {
             case ADJUSTMENT -> "This entry was posted by a stock adjustment — record a correcting stock adjustment instead";
             case SALES_RETURN, PURCHASE_RETURN -> "This entry was posted by a return and can't be reversed from the journal";
             case CLOSING -> "Period-closing entries can't be reversed";
+            case ASSET -> "This entry was posted by a fixed asset — void or dispose of the asset on the Fixed Assets page instead";
+            case DEPRECIATION -> "Depreciation is posted from the fixed asset register and can't be reversed from the journal";
+            case VAT_SETTLEMENT -> "This is a VAT payment recorded from the VAT report and can't be reversed from the journal";
             case REVERSAL -> "This entry is itself a reversal — post a new manual entry if the original was right after all";
             default -> "Only manual entries and cash expenses can be reversed from the journal";
         };
@@ -233,7 +306,10 @@ public class JournalService {
     // sale completion too, rather than leaving stock moved with no matching accounting record.
     public void postSaleEntry(Sale sale) {
         Account revenueAccount = accountService.findByCode(SALES_REVENUE);
-        Account receivingAccount = accountService.findByCode(sale.getPaymentType() == PaymentType.CASH ? CASH : ACCOUNTS_RECEIVABLE);
+        // A cash sale paid by mobile money or bank transfer lands in Bank, not the cash drawer.
+        String receivingCode = sale.getPaymentType() != PaymentType.CASH ? ACCOUNTS_RECEIVABLE
+                : sale.getDepositMethod() == null || sale.getDepositMethod() == SalePaymentMethod.CASH ? CASH : BANK;
+        Account receivingAccount = accountService.findByCode(receivingCode);
 
         // VAT-exclusive subtotal is what's actually recognized as revenue; the 18% on top is
         // never Mapleco's income — it's collected on RRA's behalf, so it credits VAT Payable
@@ -247,7 +323,18 @@ public class JournalService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         List<JournalEntryLine> lines = new ArrayList<>();
-        lines.add(debitLine(receivingAccount, grandTotal));
+        if (sale.getPaymentType() == PaymentType.CASH && !sale.getPaidWith().isEmpty()) {
+            // Split payment: the cash part to Cash, mobile money and bank transfers to Bank.
+            BigDecimal toCash = BigDecimal.ZERO, toBank = BigDecimal.ZERO;
+            for (var part : sale.getPaidWith()) {
+                if (part.getMethod() == SalePaymentMethod.CASH) toCash = toCash.add(part.getAmount());
+                else toBank = toBank.add(part.getAmount());
+            }
+            if (toCash.signum() > 0) lines.add(debitLine(accountService.findByCode(CASH), toCash));
+            if (toBank.signum() > 0) lines.add(debitLine(accountService.findByCode(BANK), toBank));
+        } else {
+            lines.add(debitLine(receivingAccount, grandTotal));
+        }
         lines.add(creditLine(revenueAccount, subtotal));
         if (vatAmount.compareTo(BigDecimal.ZERO) > 0) {
             lines.add(creditLine(accountService.findByCode(VAT_PAYABLE), vatAmount));
@@ -271,7 +358,10 @@ public class JournalService {
 
         Account inventoryAccount = accountService.findByCode(INVENTORY);
         Account inputVatAccount = accountService.findByCode(INPUT_VAT);
-        Account creditAccount = accountService.findByCode(po.getPaymentType() == PurchasePaymentType.CASH ? CASH : ACCOUNTS_PAYABLE);
+        // Credit terms: owed to the supplier. Cash terms: paid now — from Cash, or from Bank for
+        // mobile money and bank transfers.
+        Account creditAccount = accountService.findByCode(po.getPaymentType() != PurchasePaymentType.CASH ? ACCOUNTS_PAYABLE
+                : po.getPaidMethod() == null || po.getPaidMethod() == SalePaymentMethod.CASH ? CASH : BANK);
 
         BigDecimal vatAmount = VatConstants.vatOn(receivedValue);
         BigDecimal invoiceTotal = receivedValue.add(vatAmount);
@@ -295,12 +385,16 @@ public class JournalService {
     public void postStockAdjustmentEntry(StockAdjustment adjustment) {
         if (NO_LEDGER_EFFECT.contains(adjustment.getAdjustmentType())) return;
 
-        BigDecimal value = adjustment.getQuantity().multiply(adjustment.getProduct().getCostPrice());
+        // A recount stores the signed difference: positive = stock found, negative = missing.
+        BigDecimal quantity = adjustment.getQuantity();
+        boolean increasing = adjustment.getAdjustmentType() == AdjustmentType.RECOUNT
+                ? quantity.signum() > 0
+                : INCREASING_TYPES.contains(adjustment.getAdjustmentType());
+        BigDecimal value = quantity.abs().multiply(adjustment.getProduct().getCostPrice());
         if (value.compareTo(BigDecimal.ZERO) <= 0) return;
 
         Account inventoryAccount = accountService.findByCode(INVENTORY);
         Account shrinkageAccount = accountService.findByCode(INVENTORY_SHRINKAGE);
-        boolean increasing = INCREASING_TYPES.contains(adjustment.getAdjustmentType());
 
         List<JournalEntryLine> lines = increasing
                 ? List.of(debitLine(inventoryAccount, value), creditLine(shrinkageAccount, value))
@@ -402,7 +496,8 @@ public class JournalService {
         if (po == null || po.getPaymentType() != PurchasePaymentType.CREDIT) return;
 
         Account payableAccount = accountService.findByCode(ACCOUNTS_PAYABLE);
-        Account cashAccount = accountService.findByCode(CASH);
+        Account cashAccount = accountService.findByCode(
+                payment.getPaymentMethod() == null || payment.getPaymentMethod() == SalePaymentMethod.CASH ? CASH : BANK);
 
         List<JournalEntryLine> lines = List.of(
                 debitLine(payableAccount, payment.getAmount()),
@@ -514,7 +609,7 @@ public class JournalService {
                 entry.getCreatedAt(),
                 entry.getReversesEntry() != null ? entry.getReversesEntry().getId() : null,
                 reversedById,
-                REVERSIBLE.contains(entry.getSourceType()) && reversedById == null
+                REVERSIBLE.contains(entry.getSourceType()) && reversedById == null && !ownedByExpense(entry)
         );
     }
 }

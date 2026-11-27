@@ -7,6 +7,9 @@ import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 import SearchableSelect from '../../components/ui/SearchableSelect'
+import ReceivingAccountSelect from '../sales/ReceivingAccountSelect'
+import { accountsFor, useReceivingAccounts } from '../sales/receivingAccounts'
+import { todayIso } from '../../utils/dates'
 
 const emptyLine = { productId: '', quantityOrdered: '', unitCost: '' }
 
@@ -22,8 +25,12 @@ export default function PurchaseOrderFormPage() {
 
   const [supplierId, setSupplierId] = useState(suggestion?.supplierId ? String(suggestion.supplierId) : '')
   const [warehouseId, setWarehouseId] = useState(suggestion?.warehouseId ? String(suggestion.warehouseId) : '')
-  const [orderDate, setOrderDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [orderDate, setOrderDate] = useState(() => todayIso())
   const [paymentType, setPaymentType] = useState('CREDIT')
+  const [paidMethod, setPaidMethod] = useState('CASH')
+  const [paidAccountId, setPaidAccountId] = useState('')
+  const paymentAccounts = useReceivingAccounts()
+  const needsPaidAccount = paymentType === 'CASH' && accountsFor(paymentAccounts, paidMethod, paidAccountId).length > 0
   const [lines, setLines] = useState(() =>
     suggestion?.suggestedLines?.length
       ? suggestion.suggestedLines.map((l) => ({
@@ -70,6 +77,7 @@ export default function PurchaseOrderFormPage() {
       if (!l.quantityOrdered || Number(l.quantityOrdered) <= 0) next[`line-${i}-qty`] = 'Required'
       if (l.unitCost === '' || Number(l.unitCost) < 0) next[`line-${i}-cost`] = 'Required'
     })
+    if (needsPaidAccount && !paidAccountId) next.paidAccountId = paidMethod === 'MOBILE_MONEY' ? 'Choose the number it is paid from' : 'Choose the account it is paid from'
     setErrors(next)
     return Object.keys(next).length === 0
   }
@@ -85,6 +93,8 @@ export default function PurchaseOrderFormPage() {
         warehouseId: Number(warehouseId),
         orderDate,
         paymentType,
+        paidMethod: paymentType === 'CASH' ? paidMethod : null,
+        paidAccountId: needsPaidAccount && paidAccountId ? Number(paidAccountId) : null,
         lines: lines.map((l) => ({
           productId: Number(l.productId),
           quantityOrdered: Number(l.quantityOrdered),
@@ -138,6 +148,30 @@ export default function PurchaseOrderFormPage() {
             <option value="CASH">Cash</option>
           </Select>
           <Input label="Order date" type="date" value={orderDate} onChange={(e) => setOrderDate(e.target.value)} />
+          {paymentType === 'CASH' && (
+            <>
+              <Select
+                label="Paid by"
+                value={paidMethod}
+                onChange={(e) => {
+                  setPaidMethod(e.target.value)
+                  setPaidAccountId('')
+                }}
+              >
+                <option value="CASH">Cash</option>
+                <option value="MOBILE_MONEY">Mobile money</option>
+                <option value="BANK_TRANSFER">Bank transfer</option>
+              </Select>
+              <ReceivingAccountSelect
+                accounts={paymentAccounts}
+                method={paidMethod}
+                value={paidAccountId}
+                onChange={setPaidAccountId}
+                error={errors.paidAccountId}
+                paying
+              />
+            </>
+          )}
         </div>
 
         <div className="space-y-3">

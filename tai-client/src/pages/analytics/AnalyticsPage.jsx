@@ -8,10 +8,10 @@ import InventoryTurnoverReport from './InventoryTurnoverReport'
 import CustomerPerformanceReport from './CustomerPerformanceReport'
 import SupplierPerformanceReport from './SupplierPerformanceReport'
 import Tabs from '../../components/ui/Tabs'
+import { todayIso, firstOfMonthIso } from '../../utils/dates'
 
 function firstOfMonth() {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
+  return firstOfMonthIso()
 }
 
 const TABS = [
@@ -25,7 +25,7 @@ const TABS = [
 
 export default function AnalyticsPage() {
   const [startDate, setStartDate] = useState(firstOfMonth())
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(() => todayIso())
   const [activeTab, setActiveTab] = useState(TABS[0].key)
 
   const ActiveComponent = TABS.find((t) => t.key === activeTab)?.Component

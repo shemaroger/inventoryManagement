@@ -121,6 +121,8 @@ export default function ProductsList() {
 
   useEffect(() => {
     loadProducts()
+    // Reload whenever a filter or the page changes; loadProducts() reads exactly these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, categoryFilter, brandFilter, page, size])
 
   // Sorting is client-side, applied only to the current page — the backend

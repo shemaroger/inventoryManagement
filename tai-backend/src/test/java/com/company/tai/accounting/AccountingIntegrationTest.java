@@ -1,6 +1,7 @@
 package com.company.tai.accounting;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -285,58 +286,103 @@ class AccountingIntegrationTest {
         assertTrue(resp.path("message").asText().toLowerCase().contains("inactive"));
     }
 
+    private static String expenseJson(Object categoryId, String amount, String extra) {
+        return "{\"expenseDate\":\"2026-01-16\",\"description\":\"e2e-junit-expense\",\"categoryId\":" + categoryId
+                + ",\"amount\":" + amount + ",\"paidMethod\":\"CASH\"" + extra + "}";
+    }
+
     @Test
     @Order(17)
-    void cashExpenditure_onInactiveAccount_isRejected() throws Exception {
-        String req = "{\"date\":\"2026-01-16\",\"description\":\"e2e-junit-cash-inactive\",\"expenseAccountId\":"
-                + expenseAccountId + ",\"amount\":10.00,\"paymentSource\":\"CASH\"}";
-        assertEquals(409, status(postJson("/api/cash/expenditures", req, adminToken)));
+    void expense_onInactiveCategory_isRejected() throws Exception {
+        assertEquals(409, status(postJson("/api/expenses", expenseJson(expenseAccountId, "10.00", ""), adminToken)));
     }
 
     @Test
     @Order(18)
-    void cashExpenditure_zeroAmount_isBadRequest() throws Exception {
-        String req = "{\"date\":\"2026-01-16\",\"description\":\"e2e-junit-cash-zero\",\"expenseAccountId\":"
-                + expenseAccountId + ",\"amount\":0,\"paymentSource\":\"CASH\"}";
-        assertEquals(400, status(postJson("/api/cash/expenditures", req, adminToken)));
+    void expense_zeroAmount_isBadRequest() throws Exception {
+        assertEquals(400, status(postJson("/api/expenses", expenseJson(expenseAccountId, "0", ""), adminToken)));
     }
 
     @Test
     @Order(19)
-    void cashExpenditure_nonExpenseAccount_isRejected() throws Exception {
-        String req = "{\"date\":\"2026-01-16\",\"description\":\"e2e-junit-cash-wrongtype\",\"expenseAccountId\":1,"
-                + "\"amount\":10.00,\"paymentSource\":\"CASH\"}";
-        assertEquals(409, status(postJson("/api/cash/expenditures", req, adminToken)));
+    void expense_nonExpenseOrSystemCategory_orFutureDate_isRejected() throws Exception {
+        assertEquals(409, status(postJson("/api/expenses", expenseJson(1, "10.00", ""), adminToken)));
+        Long cogs = jdbc.queryForObject("select id from accounts where code = '5000'", Long.class);
+        assertEquals(409, status(postJson("/api/expenses", expenseJson(cogs, "10.00", ""), adminToken)));
+        Long fuel = jdbc.queryForObject("select id from accounts where code = '5330'", Long.class);
+        String future = expenseJson(fuel, "10.00", "").replace("2026-01-16", java.time.LocalDate.now().plusDays(1).toString());
+        assertEquals(409, status(postJson("/api/expenses", future, adminToken)));
+        // VAT can't be the whole amount.
+        assertEquals(409, status(postJson("/api/expenses", expenseJson(fuel, "10.00", ",\"vatAmount\":10"), adminToken)));
+        // Recording needs Cash management; staff don't have it.
+        assertEquals(403, status(postJson("/api/expenses", expenseJson(fuel, "10.00", ""), staffToken)));
     }
 
+    // Paid 118 by mobile money with a VAT invoice: the category gets 100, Input VAT 18, Bank -118.
+    // Voiding reverses it; the journal can't reverse it on its own.
     @Test
     @Order(20)
-    void cashExpenditure_happyPath() throws Exception {
-        String createReq = "{\"code\":\"9" + TS + "b\",\"name\":\"e2e-junit-expense-2\",\"accountType\":\"EXPENSE\"}";
-        JsonNode createResp = postJson("/api/accounts", createReq, adminToken);
+    void expense_withVat_byMobileMoney_thenVoided() throws Exception {
+        JsonNode createResp = postJson("/api/accounts", "{\"code\":\"9" + TS + "b\",\"name\":\"e2e-junit-expense-2\",\"accountType\":\"EXPENSE\"}", adminToken);
         assertEquals(200, status(createResp));
-        long secondAccountId = createResp.path("data").path("id").asLong();
+        long categoryId = createResp.path("data").path("id").asLong();
+        Long expenseId = null;
+        try {
+            String req = expenseJson(categoryId, "118.00", ",\"vatAmount\":18,\"payee\":\"e2e Fuel Station\",\"reference\":\"R-77\"")
+                    .replace("\"CASH\"", "\"MOBILE_MONEY\"");
+            JsonNode resp = postJson("/api/expenses", req, adminToken);
+            assertEquals(200, status(resp));
+            JsonNode data = resp.path("data");
+            expenseId = data.path("id").asLong();
+            assertTrue(data.path("expenseNumber").asText().startsWith("EXP-"));
+            assertEquals(0, new BigDecimal("100").compareTo(data.path("netAmount").decimalValue()));
+            long entryId = data.path("journalEntryId").asLong();
+            assertEquals(0, new BigDecimal("100").compareTo(net(entryId, String.valueOf(9) + TS + "b")));
+            assertEquals(0, new BigDecimal("18").compareTo(net(entryId, "1150")));
+            assertEquals(0, new BigDecimal("-118").compareTo(net(entryId, "1010")));
 
-        String req = "{\"date\":\"2026-01-16\",\"description\":\"e2e-junit-cash-happy\",\"expenseAccountId\":"
-                + secondAccountId + ",\"amount\":42.00,\"paymentSource\":\"CASH\"}";
-        JsonNode resp = postJson("/api/cash/expenditures", req, adminToken);
-        assertEquals(200, status(resp));
-        JsonNode data = resp.path("data");
-        cashJournalEntryId = data.path("id").asLong();
-        assertEquals("EXPENSE", data.path("sourceType").asText());
-        assertEquals(0, data.path("totalDebit").decimalValue().compareTo(data.path("totalCredit").decimalValue()));
+            JsonNode list = getJson("/api/expenses?q=r-77&from=2026-01-16&method=MOBILE_MONEY&status=RECORDED", adminToken);
+            assertEquals(1, list.path("data").path("totalElements").asInt());
+            JsonNode summary = getJson("/api/expenses/summary?from=2026-01-16&to=2026-01-16", adminToken);
+            assertTrue(summary.path("data").path("categories").toString().contains("e2e-junit-expense-2"));
 
-        // Lines referencing this account must go before both the entry and the account itself.
-        jdbc.update("delete from journal_entry_lines where journal_entry_id = ?", cashJournalEntryId);
-        jdbc.update("delete from journal_entries where id = ?", cashJournalEntryId);
-        cashJournalEntryId = null;
-        jdbc.update("delete from accounts where id = ?", secondAccountId);
+            assertEquals(409, status(postJson("/api/journal-entries/" + entryId + "/reverse", "{\"reason\":\"x\"}", adminToken)));
+            assertEquals(400, status(postJson("/api/expenses/" + expenseId + "/void", "{}", adminToken)));
+            JsonNode voided = postJson("/api/expenses/" + expenseId + "/void", "{\"reason\":\"Entered twice\"}", adminToken);
+            assertEquals(200, status(voided));
+            assertEquals("VOIDED", voided.path("data").path("status").asText());
+            assertEquals(0, BigDecimal.ZERO.compareTo(jdbc.queryForObject(
+                    "select coalesce(sum(l.debit_amount - l.credit_amount), 0) from journal_entry_lines l join journal_entries e on e.id = l.journal_entry_id "
+                            + "where (e.id = ? or e.reverses_entry_id = ?) and l.account_id = ?", BigDecimal.class, entryId, entryId, categoryId)));
+            assertEquals(409, status(postJson("/api/expenses/" + expenseId + "/void", "{\"reason\":\"again\"}", adminToken)));
+            // Voided expenses leave the summary.
+            summary = getJson("/api/expenses/summary?from=2026-01-16&to=2026-01-16", adminToken);
+            assertTrue(!summary.path("data").path("categories").toString().contains("e2e-junit-expense-2"));
+        } finally {
+            if (expenseId != null) {
+                Long entryId = jdbc.queryForObject("select journal_entry_id from expenses where id = ?", Long.class, expenseId);
+                jdbc.update("delete from expenses where id = ?", expenseId);
+                jdbc.update("delete from journal_entry_lines where journal_entry_id in (select id from journal_entries where reverses_entry_id = ?)", entryId);
+                jdbc.update("delete from journal_entries where reverses_entry_id = ?", entryId);
+                jdbc.update("delete from journal_entry_lines where journal_entry_id = ?", entryId);
+                jdbc.update("delete from journal_entries where id = ?", entryId);
+            }
+            jdbc.update("delete from accounts where id = ?", categoryId);
+        }
+    }
+
+    private BigDecimal net(long entryId, String accountCode) {
+        return jdbc.queryForObject("select coalesce(sum(l.debit_amount - l.credit_amount), 0) from journal_entry_lines l "
+                + "join accounts a on a.id = l.account_id where l.journal_entry_id = ? and a.code = ?", BigDecimal.class, entryId, accountCode);
     }
 
     @Test
     @Order(21)
-    void listCashExpenditures_ok() throws Exception {
-        assertEquals(200, status(getJson("/api/cash/expenditures", adminToken)));
+    void listExpenses_andCategories_ok() throws Exception {
+        assertEquals(200, status(getJson("/api/expenses", adminToken)));
+        JsonNode cats = getJson("/api/expenses/categories", adminToken);
+        assertTrue(cats.path("data").toString().contains("Fuel and transport"));
+        assertTrue(!cats.path("data").toString().contains("Cost of Goods Sold"));
     }
 
     @Test

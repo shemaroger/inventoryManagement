@@ -31,7 +31,7 @@ function BrandPanel() {
         </span>
         <div>
           <p className="text-lg font-semibold text-white">Mapleco S.A.R.L</p>
-          <p className="text-xs text-navy-200">TAI Inventory Management</p>
+          <p className="text-xs text-navy-200">TAI · Trade, Accounts &amp; Inventory</p>
         </div>
       </div>
 

@@ -10,5 +10,7 @@ public record SupplierPaymentDto(
         Long purchaseOrderId,
         BigDecimal amount,
         LocalDate paymentDate,
-        String notes
+        String notes,
+        com.company.tai.sales.entity.SalePaymentMethod paymentMethod,
+        String accountLabel
 ) {}

@@ -65,6 +65,20 @@ public class ReportController {
         return ApiResponse.ok(reportService.vatReport(effectiveStart, effectiveEnd));
     }
 
+    // The VAT return for the period has been paid (or there's nothing to pay): records it.
+    @PostMapping("/vat/settle")
+    @PreAuthorize("hasAuthority('JOURNAL_POST')")
+    public ApiResponse<VatReportDto> settleVat(@RequestBody @jakarta.validation.Valid VatSettlementRequest request) {
+        return ApiResponse.ok("VAT payment recorded", reportService.settleVat(request.startDate(), request.endDate(),
+                request.paymentDate(), request.method(), request.accountId()));
+    }
+
+    public record VatSettlementRequest(@jakarta.validation.constraints.NotNull LocalDate startDate,
+                                       @jakarta.validation.constraints.NotNull LocalDate endDate,
+                                       @jakarta.validation.constraints.NotNull LocalDate paymentDate,
+                                       com.company.tai.sales.entity.SalePaymentMethod method,
+                                       Long accountId) {}
+
     @GetMapping("/vat/export")
     public ResponseEntity<byte[]> exportVatReport(
             @RequestParam(required = false) LocalDate startDate,

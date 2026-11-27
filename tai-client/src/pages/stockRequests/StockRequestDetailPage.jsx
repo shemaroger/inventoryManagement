@@ -42,6 +42,8 @@ export default function StockRequestDetailPage() {
 
   useEffect(() => {
     load()
+    // Reload when the request id changes; load() is redefined each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
   async function act(path, payload, successMessage) {

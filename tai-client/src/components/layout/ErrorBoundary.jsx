@@ -3,20 +3,20 @@ import { Component } from 'react'
 // Keeps one broken page from blanking the whole app: the sidebar and top bar stay
 // usable, and navigating elsewhere (a new resetKey) clears the error.
 export default class ErrorBoundary extends Component {
-  state = { error: null }
+  state = { error: null, resetKey: this.props.resetKey }
 
   static getDerivedStateFromError(error) {
     return { error }
   }
 
-  componentDidCatch(error, info) {
-    console.error('Page crashed', error, info?.componentStack)
+  // A new resetKey (another page was opened) clears a previous crash.
+  static getDerivedStateFromProps(props, state) {
+    if (props.resetKey !== state.resetKey) return { error: null, resetKey: props.resetKey }
+    return null
   }
 
-  componentDidUpdate(prevProps) {
-    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ error: null })
-    }
+  componentDidCatch(error, info) {
+    console.error('Page crashed', error, info?.componentStack)
   }
 
   render() {

@@ -75,9 +75,12 @@ export const NAV_SECTIONS = [
         group: 'Accounting',
         icon: Landmark,
         items: [
+          { to: '/accounting-health', label: 'Accounting Health', badgeKey: 'accountingAlerts', perm: 'ACCOUNTING_VIEW' },
           { to: '/accounts', label: 'Chart of Accounts', perm: 'ACCOUNTING_VIEW' },
+          { to: '/opening-balances', label: 'Opening Balances', perm: 'ACCOUNTING_VIEW' },
           { to: '/journal-entries', label: 'Journal Entries', perm: 'ACCOUNTING_VIEW' },
-          { to: '/cash/expenditures', label: 'Cash Management', perm: 'ACCOUNTING_VIEW' },
+          { to: '/expenses', label: 'Expenses', perm: 'ACCOUNTING_VIEW' },
+          { to: '/fixed-assets', label: 'Fixed Assets', perm: 'ACCOUNTING_VIEW' },
           { to: '/cash/reconciliation', label: 'Bank Reconciliation', perm: 'ACCOUNTING_VIEW' },
         ],
       },

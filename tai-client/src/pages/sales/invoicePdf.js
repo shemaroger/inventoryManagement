@@ -2,6 +2,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import axiosClient from '../../api/axiosClient'
 import { NAVY, ORANGE, money, loadLetterhead, drawLetterhead } from '../reports/pdfLetterhead'
+import { isoDate } from '../../utils/dates'
 
 const QUOTE_VALID_DAYS = 14
 
@@ -63,7 +64,7 @@ export async function downloadInvoicePdf(saleId, action = 'download') {
     ? [
         ['Quotation no.', quoteNumber],
         ['Date', sale.saleDate],
-        ['Valid until', validUntil.toISOString().slice(0, 10)],
+        ['Valid until', isoDate(validUntil)],
         ['Payment', paymentLabel(sale)],
       ]
     : [

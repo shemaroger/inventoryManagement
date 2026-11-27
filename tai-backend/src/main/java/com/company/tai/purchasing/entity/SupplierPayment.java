@@ -33,6 +33,15 @@ public class SupplierPayment {
 
     private String notes;
 
+    // How it was paid (empty = cash): mobile money and bank transfers come out of Bank.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    private com.company.tai.sales.entity.SalePaymentMethod paymentMethod;
+
+    @ManyToOne
+    @JoinColumn(name = "account_id")
+    private com.company.tai.company.entity.PaymentAccount account;
+
     @Column(name = "created_at")
     private Instant createdAt;
 

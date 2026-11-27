@@ -117,9 +117,30 @@ public class StockService {
                         .quantity(BigDecimal.ZERO)
                         .build());
 
-        BigDecimal newQuantity = INCREASING_TYPES.contains(type)
-                ? stockItem.getQuantity().add(quantity)
-                : stockItem.getQuantity().subtract(quantity);
+        BigDecimal previousQuantity = stockItem.getQuantity();
+        BigDecimal newQuantity;
+        // What the adjustment record keeps: the amount moved. For a recount it is the signed
+        // difference found (+ stock found, − stock missing), so history, analytics and the
+        // ledger all see the real change rather than the counted total.
+        BigDecimal recordedQuantity = quantity;
+        if (type == AdjustmentType.RECOUNT) {
+            newQuantity = quantity;
+            recordedQuantity = quantity.subtract(previousQuantity);
+            if (recordedQuantity.signum() == 0) {
+                throw new BusinessRuleException("The count matches the system (" + previousQuantity.stripTrailingZeros().toPlainString()
+                        + " in " + warehouse.getName() + ") — nothing to adjust");
+            }
+            String counted = "Counted " + quantity.stripTrailingZeros().toPlainString()
+                    + " (system had " + previousQuantity.stripTrailingZeros().toPlainString() + ")";
+            reason = reason != null && !reason.isBlank() ? counted + ": " + reason.trim() : counted;
+        } else {
+            if (quantity.signum() <= 0) {
+                throw new BusinessRuleException("Enter a quantity greater than zero");
+            }
+            newQuantity = INCREASING_TYPES.contains(type)
+                    ? previousQuantity.add(quantity)
+                    : previousQuantity.subtract(quantity);
+        }
 
         if (newQuantity.compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessRuleException(
@@ -127,7 +148,6 @@ public class StockService {
                             + " in warehouse " + warehouse.getName());
         }
 
-        BigDecimal previousQuantity = stockItem.getQuantity();
         stockItem.setQuantity(newQuantity);
         stockItemRepository.save(stockItem);
         // Reorder automation picks this up after commit (see ReorderAutomation).
@@ -138,7 +158,7 @@ public class StockService {
                 .product(product)
                 .warehouse(warehouse)
                 .adjustmentType(type)
-                .quantity(quantity)
+                .quantity(recordedQuantity)
                 .reason(reason)
                 .performedBy(currentUser())
                 .build();

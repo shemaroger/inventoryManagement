@@ -166,6 +166,15 @@ public class AuthService {
         return AuthResponse.of(token, user.getId(), user.getFullName(), user.getEmail(), extractRoleNames(user), extractPermissionCodes(user));
     }
 
+    // The signed-in user's roles and permissions as they are now — so a change made by an admin
+    // shows in the app without signing in again. No new token is issued.
+    @Transactional(readOnly = true)
+    public AuthResponse currentSession(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Not signed in"));
+        return AuthResponse.of(null, user.getId(), user.getFullName(), user.getEmail(), extractRoleNames(user), extractPermissionCodes(user));
+    }
+
     private LoginChallengeResponse issueOtp(User user) {
         Instant now = Instant.now();
         if (loginOtpRepository.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(CODE_WINDOW_MINUTES, ChronoUnit.MINUTES))

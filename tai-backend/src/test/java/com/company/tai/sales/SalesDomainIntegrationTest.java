@@ -58,6 +58,7 @@ class SalesDomainIntegrationTest {
     @Autowired private ProductRepository productRepository;
     @Autowired private WarehouseRepository warehouseRepository;
     @Autowired private StockItemRepository stockItemRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private static final long TS = System.currentTimeMillis() / 1000;
     private static final String ADMIN_EMAIL = "sales-e2e-admin-" + TS + "@tai.local";
@@ -76,7 +77,9 @@ class SalesDomainIntegrationTest {
     private static Long creditSaleId;    // CREDIT sale used for payments
     private static Long cleanupSaleId2;  // insufficient-stock sale, cancelled
     private static Long partialSaleId;   // CREDIT sale with a partial payment, edited before completion
+    private static final java.util.List<Long> extraSaleIds = new java.util.ArrayList<>(); // cash sales by payment method
     private static String cashInvoiceNumber;
+    private static final java.util.List<Long> receivingAccountIds = new java.util.ArrayList<>();
 
     @AfterAll
     void cleanup() {
@@ -89,6 +92,11 @@ class SalesDomainIntegrationTest {
             salePaymentRepository.findBySaleIdOrderByPaymentDateDesc(partialSaleId).forEach(salePaymentRepository::delete);
             saleRepository.findById(partialSaleId).ifPresent(saleRepository::delete);
         }
+        extraSaleIds.forEach(id -> {
+            salePaymentRepository.findBySaleIdOrderByPaymentDateDesc(id).forEach(salePaymentRepository::delete);
+            saleRepository.findById(id).ifPresent(saleRepository::delete);
+        });
+        receivingAccountIds.forEach(id -> jdbc.update("DELETE FROM payment_accounts WHERE id = ?", id));
         if (customerId != null) customerRepository.findById(customerId).ifPresent(customerRepository::delete);
         // The admin account is left in place: completing sales above posted stock_adjustments
         // rows (performed_by = this user) via StockService, and those rows are inventory-domain
@@ -677,6 +685,158 @@ class SalesDomainIntegrationTest {
         mockMvc.perform(put("/api/sales/" + partialSaleId).header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON).content(partialJson(1, null, "CASH")))
                 .andExpect(status().isForbidden());
+    }
+
+    // A cash sale paid by mobile money is booked to Bank (1010); one paid in cash to Cash (1000).
+    @Test
+    @org.junit.jupiter.api.Order(73)
+    void cashSale_paidByMobileMoney_isBookedToBank() throws Exception {
+        String body = "{\"customerId\":" + customerId + ",\"warehouseId\":" + warehouseId + ",\"paymentType\":\"CASH\""
+                + ",\"depositMethod\":\"MOBILE_MONEY\",\"lines\":[{\"productId\":" + productId + ",\"quantity\":1,\"unitPrice\":1000}]}";
+        long momoSale = completeSale(body);
+        assertEquals("MOBILE_MONEY", saleRepository.findById(momoSale).orElseThrow().getDepositMethod().name());
+        assertEquals(0, new BigDecimal("1180").compareTo(debitTo(momoSale, "1010")));
+        assertEquals(0, BigDecimal.ZERO.compareTo(debitTo(momoSale, "1000")));
+
+        // No method given: a cash sale is cash.
+        long cashSale = completeSale(partialJson(1, null, "CASH"));
+        assertEquals(0, new BigDecimal("1180").compareTo(debitTo(cashSale, "1000")));
+        assertEquals(0, BigDecimal.ZERO.compareTo(debitTo(cashSale, "1010")));
+    }
+
+    // Once the company lists its mobile money numbers and bank accounts, money received that way
+    // must say which one received it — on the sale and on later payments.
+    @Test
+    @org.junit.jupiter.api.Order(74)
+    void receivingAccount_isChosenForMobileMoneyAndBank() throws Exception {
+        long momo = addReceivingAccount("MOBILE_MONEY", "MTN MoMo", "0788" + (TS % 1000000));
+        long bank = addReceivingAccount("BANK_TRANSFER", "Bank of Kigali", "BK-" + TS);
+
+        // Same number twice is refused.
+        mockMvc.perform(post("/api/payment-accounts").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"method\":\"MOBILE_MONEY\",\"provider\":\"MTN\",\"accountNumber\":\"0788" + (TS % 1000000) + "\"}"))
+                .andExpect(status().isConflict());
+        // Only administrators manage the list.
+        mockMvc.perform(post("/api/payment-accounts").header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"method\":\"MOBILE_MONEY\",\"provider\":\"MTN\",\"accountNumber\":\"0700000000\"}"))
+                .andExpect(status().isForbidden());
+        // Anyone signed in can read it, to pick from it.
+        mockMvc.perform(get("/api/payment-accounts").header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk());
+
+        String momoSale = "{\"customerId\":" + customerId + ",\"warehouseId\":" + warehouseId + ",\"paymentType\":\"CASH\""
+                + ",\"depositMethod\":\"MOBILE_MONEY\"%s,\"lines\":[{\"productId\":" + productId + ",\"quantity\":1,\"unitPrice\":1000}]}";
+        // Missing, of the wrong kind, or on a cash payment: refused.
+        for (String account : new String[]{"", ",\"depositAccountId\":" + bank}) {
+            mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(momoSale.formatted(account)))
+                    .andExpect(status().isConflict());
+        }
+        mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(momoSale.formatted(",\"depositAccountId\":" + momo).replace("\"MOBILE_MONEY\"", "\"CASH\"")))
+                .andExpect(status().isConflict());
+
+        long sale = completeSale(momoSale.formatted(",\"depositAccountId\":" + momo));
+        mockMvc.perform(get("/api/sales/" + sale).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.depositAccountId").value(momo))
+                .andExpect(jsonPath("$.data.depositAccountLabel").value("MTN MoMo · 0788" + (TS % 1000000)));
+
+        // A partial payment and a later payment each keep their account.
+        long credit = completeSale("{\"customerId\":" + customerId + ",\"warehouseId\":" + warehouseId
+                + ",\"paymentType\":\"CREDIT\",\"depositAmount\":500,\"depositMethod\":\"MOBILE_MONEY\",\"depositAccountId\":" + momo
+                + ",\"lines\":[{\"productId\":" + productId + ",\"quantity\":1,\"unitPrice\":1000}]}");
+        mockMvc.perform(post("/api/sales/" + credit + "/payments").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":100,\"paymentMethod\":\"BANK_TRANSFER\",\"accountId\":" + bank + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountLabel").value("Bank of Kigali · BK-" + TS));
+        mockMvc.perform(post("/api/sales/" + credit + "/payments").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":100,\"paymentMethod\":\"BANK_TRANSFER\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/sales/" + credit + "/payments").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.amount == 500)].accountId").value(org.hamcrest.Matchers.contains((int) momo)));
+
+        // A deactivated account can't be chosen any more.
+        mockMvc.perform(put("/api/payment-accounts/" + bank).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"method\":\"BANK_TRANSFER\",\"provider\":\"Bank of Kigali\",\"accountNumber\":\"BK-" + TS + "\",\"active\":false}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/sales/" + credit + "/payments").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":100,\"paymentMethod\":\"BANK_TRANSFER\",\"accountId\":" + bank + "}"))
+                .andExpect(status().isConflict());
+    }
+
+    // One sale paid several ways at once: part by mobile money, the rest in cash.
+    @Test
+    @org.junit.jupiter.api.Order(75)
+    void splitPayment_cashAndMobileMoney_recordedAtOnce() throws Exception {
+        long momo = receivingAccountIds.get(0);
+        String head = "{\"customerId\":" + customerId + ",\"warehouseId\":" + warehouseId + ",\"paymentType\":\"%s\",\"paidWith\":[%s]"
+                + ",\"lines\":[{\"productId\":" + productId + ",\"quantity\":1,\"unitPrice\":1000}]}"; // total 1180
+        String momo500 = "{\"method\":\"MOBILE_MONEY\",\"accountId\":" + momo + ",\"amount\":500}";
+
+        // Cash sale: 500 by MoMo + the rest (680) in cash.
+        long sale = completeSale(head.formatted("CASH", momo500 + ",{\"method\":\"CASH\"}"));
+        assertEquals(0, new BigDecimal("500").compareTo(debitTo(sale, "1010")));
+        assertEquals(0, new BigDecimal("680").compareTo(debitTo(sale, "1000")));
+        mockMvc.perform(get("/api/sales/" + sale).header("Authorization", "Bearer " + adminToken))
+                .andExpect(jsonPath("$.data.paidWith.length()").value(2))
+                .andExpect(jsonPath("$.data.paidWith[1].method").value("CASH"))
+                .andExpect(jsonPath("$.data.paidWith[1].amount").value(680));
+
+        // Not adding up to the total, two lines without an amount, or a MoMo line without its number: refused.
+        for (String bad : new String[]{
+                momo500 + ",{\"method\":\"CASH\",\"amount\":600}",
+                "{\"method\":\"CASH\"},{\"method\":\"MOBILE_MONEY\",\"accountId\":" + momo + "}",
+                "{\"method\":\"MOBILE_MONEY\",\"amount\":500},{\"method\":\"CASH\"}"}) {
+            mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(head.formatted("CASH", bad)))
+                    .andExpect(status().isConflict());
+        }
+
+        // Partial: 300 cash + 500 MoMo now, 380 on account. Each part becomes its own payment.
+        BigDecimal before = customerRepository.findById(customerId).orElseThrow().getCurrentBalance();
+        long partial = completeSale(head.formatted("CREDIT", momo500 + ",{\"method\":\"CASH\",\"amount\":300}"));
+        assertEquals(0, new BigDecimal("800").compareTo(saleRepository.findById(partial).orElseThrow().getDepositAmount()));
+        assertEquals(2, salePaymentRepository.findBySaleIdOrderByPaymentDateDesc(partial).size());
+        assertEquals(0, before.add(new BigDecimal("380")).compareTo(customerRepository.findById(customerId).orElseThrow().getCurrentBalance()));
+        // Paying everything now isn't a partial payment.
+        mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(head.formatted("CREDIT", momo500 + ",{\"method\":\"CASH\",\"amount\":680}"))).andExpect(status().isConflict());
+    }
+
+    private long addReceivingAccount(String method, String provider, String number) throws Exception {
+        String res = mockMvc.perform(post("/api/payment-accounts").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"method\":\"" + method + "\",\"provider\":\"" + provider + "\",\"accountNumber\":\"" + number + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long id = objectMapper.readTree(res).at("/data/id").asLong();
+        receivingAccountIds.add(id);
+        return id;
+    }
+
+    private long completeSale(String body) throws Exception {
+        String created = mockMvc.perform(post("/api/sales").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long id = objectMapper.readTree(created).at("/data/id").asLong();
+        extraSaleIds.add(id);
+        mockMvc.perform(patch("/api/sales/" + id + "/confirm").header("Authorization", "Bearer " + adminToken)).andExpect(status().isOk());
+        mockMvc.perform(patch("/api/sales/" + id + "/complete").header("Authorization", "Bearer " + adminToken)).andExpect(status().isOk());
+        return id;
+    }
+
+    private BigDecimal debitTo(long saleId, String accountCode) {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(l.debit_amount), 0) FROM journal_entry_lines l "
+                + "JOIN journal_entries e ON e.id = l.journal_entry_id JOIN accounts a ON a.id = l.account_id "
+                + "WHERE e.source_type = 'SALE' AND e.source_id = ? AND a.code = ?", BigDecimal.class, saleId, accountCode);
     }
 
     private static String saleJson(Long custId, Long whId, String paymentType, Long prodId, Number qty) {

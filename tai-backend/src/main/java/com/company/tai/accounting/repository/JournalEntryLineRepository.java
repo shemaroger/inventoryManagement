@@ -27,4 +27,23 @@ public interface JournalEntryLineRepository extends JpaRepository<JournalEntryLi
     List<JournalEntryLine> findByAccountAndDateRange(@Param("accountId") Long accountId,
                                                        @Param("startDate") LocalDate startDate,
                                                        @Param("endDate") LocalDate endDate);
+
+    // VAT activity in a period: VAT payments (settlements) are left out, so paying last month's
+    // VAT doesn't reduce this month's figures.
+    @Query("SELECT l FROM JournalEntryLine l JOIN FETCH l.journalEntry je WHERE " +
+           "l.account.id = :accountId AND je.entryDate BETWEEN :startDate AND :endDate " +
+           "AND je.sourceType <> com.company.tai.accounting.entity.JournalSourceType.VAT_SETTLEMENT")
+    List<JournalEntryLine> findVatActivityByAccountAndDateRange(@Param("accountId") Long accountId,
+                                                                  @Param("startDate") LocalDate startDate,
+                                                                  @Param("endDate") LocalDate endDate);
+
+    // The same, without month-closing entries: what the Profit & Loss reports. Closing only
+    // moves a month's result into Retained Earnings; counting it would show every closed month
+    // as zero revenue and zero expenses.
+    @Query("SELECT l FROM JournalEntryLine l JOIN FETCH l.journalEntry je WHERE " +
+           "l.account.id = :accountId AND je.entryDate BETWEEN :startDate AND :endDate " +
+           "AND je.sourceType <> com.company.tai.accounting.entity.JournalSourceType.CLOSING")
+    List<JournalEntryLine> findTradingByAccountAndDateRange(@Param("accountId") Long accountId,
+                                                              @Param("startDate") LocalDate startDate,
+                                                              @Param("endDate") LocalDate endDate);
 }

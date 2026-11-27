@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, PackageCheck, Ban, Send, Undo2 } from 'lucide-react'
+import { ArrowLeft, PackageCheck, Ban, Send, Undo2, Wallet } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
@@ -9,6 +9,7 @@ import Badge from '../../components/ui/Badge'
 import { ErrorState } from '../../components/ui/ListStates'
 import { PO_STATUS_VARIANT, PO_STATUS_LABEL } from './statusBadge'
 import ReceivePurchaseOrderModal from './ReceivePurchaseOrderModal'
+import SupplierPaymentModal from './SupplierPaymentModal'
 import ReturnGoodsModal from '../returns/ReturnGoodsModal'
 import ReturnsTable from '../returns/ReturnsTable'
 import { refundOptions, returnedByLine } from '../returns/returnLabels'
@@ -20,6 +21,7 @@ export default function PurchaseOrderDetailPage() {
   const canManage = can('PURCHASE_MANAGE')
   const canReceive = can('STOCK_RECEIVE')
   const canReturn = can('RETURN_PROCESS')
+  const canPay = can('SUPPLIER_PAYMENT_RECORD')
   const { showToast } = useToast()
 
   const [po, setPo] = useState(null)
@@ -31,17 +33,22 @@ export default function PurchaseOrderDetailPage() {
   const [returnOpen, setReturnOpen] = useState(false)
   const [savingReturn, setSavingReturn] = useState(false)
   const [downloadingReturnId, setDownloadingReturnId] = useState(null)
+  const [payments, setPayments] = useState([])
+  const [payOpen, setPayOpen] = useState(false)
+  const [paying, setPaying] = useState(false)
 
   async function load() {
     setLoading(true)
     setError(null)
     try {
-      const [poRes, returnsRes] = await Promise.all([
+      const [poRes, returnsRes, paymentsRes] = await Promise.all([
         axiosClient.get(`/purchase-orders/${id}`),
         axiosClient.get(`/purchase-orders/${id}/returns`),
+        axiosClient.get(`/purchase-orders/${id}/payments`).catch(() => ({ data: { data: [] } })),
       ])
       setPo(poRes.data.data)
       setReturns(returnsRes.data.data)
+      setPayments(paymentsRes.data.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load purchase order')
     } finally {
@@ -51,7 +58,23 @@ export default function PurchaseOrderDetailPage() {
 
   useEffect(() => {
     load()
+    // Reload when the order id changes; load() is redefined each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
+
+  async function handlePay(body) {
+    setPaying(true)
+    try {
+      await axiosClient.post(`/purchase-orders/${id}/payments`, body)
+      showToast('Payment recorded', { type: 'success' })
+      setPayOpen(false)
+      load()
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Could not record the payment', { type: 'error' })
+    } finally {
+      setPaying(false)
+    }
+  }
 
   async function handleSubmitPo() {
     setActioning(true)
@@ -142,6 +165,14 @@ export default function PurchaseOrderDetailPage() {
     unitAmount: Number(l.unitCost),
   }))
   const canReturnNow = canReturn && returnLines.some((l) => l.returnable > 0)
+  // What's owed on a credit order: goods received plus 18% VAT, less payments and returns
+  // credited to the account (the server checks the exact figure).
+  const receivedValue = po.lines.reduce((sum, l) => sum + Number(l.quantityReceived) * Number(l.unitCost), 0)
+  const paid = payments.reduce((sum, p) => sum + Number(p.amount), 0)
+  const credited = returns.reduce((sum, r) => sum + Number(r.creditedAmount || 0), 0)
+  const owed = Math.max(Math.round((receivedValue * 1.18 - paid - credited) * 100) / 100, 0)
+  const canPayNow = canPay && po.paymentType === 'CREDIT' && owed > 0
+  const METHOD = { CASH: 'cash', MOBILE_MONEY: 'mobile money', BANK_TRANSFER: 'bank transfer' }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -158,7 +189,11 @@ export default function PurchaseOrderDetailPage() {
             <Badge variant={PO_STATUS_VARIANT[po.status]}>{PO_STATUS_LABEL[po.status]}</Badge>
             <Badge variant={po.paymentType === 'CASH' ? 'success' : 'orange'}>{po.paymentType}</Badge>
           </div>
-          <p className="text-navy-400">{po.supplierName} → {po.warehouseName} · {po.orderDate}</p>
+          <p className="text-navy-400">
+            {po.supplierName} → {po.warehouseName} · {po.orderDate}
+            {po.paymentType === 'CASH' && po.paidMethod && ` · paid by ${METHOD[po.paidMethod]}`}
+            {po.paidAccountLabel && ` from ${po.paidAccountLabel}`}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {canSubmit && (
@@ -169,6 +204,11 @@ export default function PurchaseOrderDetailPage() {
           {canReceiveNow && (
             <Button variant="secondary" onClick={() => setReceiveOpen(true)} disabled={actioning}>
               <PackageCheck size={14} /> Receive
+            </Button>
+          )}
+          {canPayNow && (
+            <Button variant="secondary" onClick={() => setPayOpen(true)} disabled={actioning}>
+              <Wallet size={14} /> Pay supplier
             </Button>
           )}
           {canReturnNow && (
@@ -234,6 +274,35 @@ export default function PurchaseOrderDetailPage() {
         </div>
       </div>
 
+      {po.paymentType === 'CREDIT' && receivedValue > 0 && (
+        <div className="overflow-hidden rounded-lg border border-navy-100 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-navy-100 px-4 py-3">
+            <h3 className="text-sm font-semibold text-navy-700">Payments to the supplier</h3>
+            <p className="text-sm text-navy-500">
+              Still owed <span className="font-semibold tabular-nums text-navy-800">{owed.toFixed(2)}</span>
+            </p>
+          </div>
+          {payments.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-navy-400">Nothing paid yet.</p>
+          ) : (
+            <ul className="divide-y divide-navy-100">
+              {payments.map((p) => (
+                <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="text-navy-700">
+                      {p.paymentDate} · <span className="capitalize">{METHOD[p.paymentMethod] || 'cash'}</span>
+                      {p.accountLabel && <span className="text-navy-500"> from {p.accountLabel}</span>}
+                    </p>
+                    {p.notes && <p className="text-xs text-navy-400">{p.notes}</p>}
+                  </div>
+                  <p className="shrink-0 font-medium tabular-nums text-navy-800">{Number(p.amount).toFixed(2)}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <ReturnsTable
         title="Returns to supplier (debit notes)"
         returns={returns}
@@ -254,6 +323,8 @@ export default function PurchaseOrderDetailPage() {
         refundLabel="Supplier settles by"
         submitLabel="Record return"
       />
+
+      <SupplierPaymentModal open={payOpen} onClose={() => setPayOpen(false)} onSubmit={handlePay} saving={paying} owed={owed} />
 
       <ReceivePurchaseOrderModal
         open={receiveOpen}
