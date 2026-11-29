@@ -29,6 +29,16 @@ const emptyForm = {
   costPrice: '',
   sellingPrice: '',
   reorderLevel: '',
+  minMarginPercent: '',
+}
+
+// "At 10%, the lowest price without approval is 11,111.12" — the same rule the server applies.
+function minPriceHint(form) {
+  const cost = Number(form.costPrice)
+  const m = Number(form.minMarginPercent)
+  if (form.minMarginPercent === '' || !(cost > 0) || !(m >= 0 && m < 100)) return null
+  const min = Math.ceil((cost / (1 - m / 100)) * 100) / 100
+  return `At ${m}%, the lowest price without approval is ${min.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (before VAT).`
 }
 
 export default function ProductModal({ open, onClose, onSubmit, initial, categories, brands, saving }) {
@@ -52,6 +62,7 @@ export default function ProductModal({ open, onClose, onSubmit, initial, categor
             costPrice: initial.costPrice ?? '',
             sellingPrice: initial.sellingPrice ?? '',
             reorderLevel: initial.reorderLevel ?? '',
+            minMarginPercent: initial.minMarginPercent ?? '',
           }
         : emptyForm
     )
@@ -114,6 +125,7 @@ export default function ProductModal({ open, onClose, onSubmit, initial, categor
       costPrice: Number(form.costPrice),
       sellingPrice: Number(form.sellingPrice),
       reorderLevel: form.reorderLevel === '' ? 0 : Number(form.reorderLevel),
+      minMarginPercent: form.minMarginPercent === '' ? null : Number(form.minMarginPercent),
     })
   }
 
@@ -229,6 +241,21 @@ export default function ProductModal({ open, onClose, onSubmit, initial, categor
           value={form.reorderLevel}
           onChange={(e) => update('reorderLevel', e.target.value)}
         />
+        <div>
+          <Input
+            label="Minimum margin % (optional)"
+            type="number"
+            step="0.01"
+            min="0"
+            max="99.99"
+            value={form.minMarginPercent}
+            onChange={(e) => update('minMarginPercent', e.target.value)}
+            placeholder="Category or company default"
+          />
+          <p className="mt-1 text-xs text-navy-400">
+            {minPriceHint(form) ?? "Selling below this margin needs a manager's approval. Empty = the category's, else the company's."}
+          </p>
+        </div>
       </form>
     </Modal>
   )

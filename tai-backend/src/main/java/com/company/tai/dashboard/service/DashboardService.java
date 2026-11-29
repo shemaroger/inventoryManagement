@@ -43,6 +43,74 @@ public class DashboardService {
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final ReorderSuggestionService reorderSuggestionService;
     private final ReportService reportService;
+    private final com.company.tai.sales.repository.CustomerRepository customerRepository;
+
+    private static final String INVENTORY_CODE = "1200";
+    private static final String RECEIVABLE_CODE = "1100";
+    private static final String PAYABLE_CODE = "2000";
+
+    @Transactional(readOnly = true)
+    public DashboardPositionDto position() {
+        LocalDate today = LocalDate.now();
+        LocalDate weekStart = today.with(java.time.DayOfWeek.MONDAY);
+        LocalDate monthStart = today.withDayOfMonth(1);
+        LocalDate yearStart = today.withDayOfYear(1);
+
+        List<Sale> yearSales = saleRepository.findByStatusAndSaleDateBetweenOrderBySaleDateAscIdAsc(SaleStatus.COMPLETED, yearStart, today);
+        boolean financials = hasAuthority("FINANCIAL_REPORT_VIEW");
+
+        BigDecimal stockValue = stockItemRepository.findAll().stream().map(this::stockItemValue).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal customersOwe = null, owedToSuppliers = null;
+        long customersOwing = 0;
+        if (financials) {
+            var sheet = reportService.balanceSheet(today);
+            stockValue = lineAmount(sheet.assets(), INVENTORY_CODE);
+            customersOwe = lineAmount(sheet.assets(), RECEIVABLE_CODE);
+            owedToSuppliers = lineAmount(sheet.liabilities(), PAYABLE_CODE);
+            customersOwing = customerRepository.findAll().stream().filter(c -> c.getCurrentBalance().signum() > 0).count();
+        }
+
+        return new DashboardPositionDto(today,
+                period(yearSales, today), period(yearSales, weekStart), period(yearSales, monthStart), period(yearSales, yearStart),
+                financials ? profit(monthStart, today) : null,
+                financials ? profit(yearStart, today) : null,
+                stockValue, customersOwe, customersOwing, owedToSuppliers);
+    }
+
+    // Everything at or below its reorder level, the furthest below first.
+    @Transactional(readOnly = true)
+    public List<LowStockItemDto> lowStock() {
+        return stockItemRepository.findLowStock().stream()
+                .filter(si -> si.getProduct().isActive())
+                .sorted(Comparator.comparing((StockItem si) -> si.getQuantity().subtract(si.getProduct().getReorderLevel())))
+                .map(si -> new LowStockItemDto(si.getProduct().getId(), si.getProduct().getName(), si.getProduct().getSku(),
+                        si.getWarehouse().getName(), si.getQuantity(), si.getProduct().getReorderLevel(),
+                        si.getProduct().getUnit() != null ? si.getProduct().getUnit().getName() : null))
+                .toList();
+    }
+
+    private DashboardPositionDto.Period period(List<Sale> sales, LocalDate from) {
+        List<Sale> in = sales.stream().filter(s -> !s.getSaleDate().isBefore(from)).toList();
+        BigDecimal total = in.stream().map(this::grandTotal).reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        return new DashboardPositionDto.Period(from, total, in.size());
+    }
+
+    private DashboardPositionDto.Profit profit(LocalDate from, LocalDate to) {
+        ProfitLossReportDto pnl = reportService.profitAndLoss(from, to);
+        BigDecimal cogs = lineAmount(pnl.expenses(), COGS_CODE);
+        return new DashboardPositionDto.Profit(from, pnl.totalRevenue(), cogs, pnl.totalRevenue().subtract(cogs),
+                pnl.totalExpenses().subtract(cogs), pnl.netIncome());
+    }
+
+    private static BigDecimal lineAmount(List<FinancialLineDto> lines, String code) {
+        return lines.stream().filter(l -> code.equals(l.accountCode())).map(FinancialLineDto::amount).findFirst().orElse(BigDecimal.ZERO);
+    }
+
+    private static boolean hasAuthority(String code) {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(code));
+    }
 
     @Transactional(readOnly = true)
     public DashboardSummaryDto summary() {

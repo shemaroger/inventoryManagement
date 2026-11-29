@@ -10,5 +10,6 @@ public record SaleLineDto(
         BigDecimal quantity,
         BigDecimal unitPrice,
         BigDecimal discountPercent,
-        BigDecimal lineTotal
+        BigDecimal lineTotal,
+        LineProfit profit
 ) {}

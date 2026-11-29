@@ -381,7 +381,7 @@ class AccountingIntegrationTest {
     void listExpenses_andCategories_ok() throws Exception {
         assertEquals(200, status(getJson("/api/expenses", adminToken)));
         JsonNode cats = getJson("/api/expenses/categories", adminToken);
-        assertTrue(cats.path("data").toString().contains("Fuel and transport"));
+        assertTrue(cats.path("data").toString().contains("Transport"));
         assertTrue(!cats.path("data").toString().contains("Cost of Goods Sold"));
     }
 

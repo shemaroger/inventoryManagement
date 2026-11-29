@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, Plus, Receipt } from 'lucide-react'
+import { useParams, useSearchParams } from 'react-router-dom'
+import { Paperclip, Plus, Receipt } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import Badge from '../../components/ui/Badge'
@@ -14,14 +15,20 @@ import useDebouncedValue from '../../hooks/useDebouncedValue'
 import RecordExpenseModal from './RecordExpenseModal'
 import DueExpensesPanel from './DueExpensesPanel'
 import RecurringExpensesTab from './RecurringExpensesTab'
-import Tabs from '../../components/ui/Tabs'
 import ExpenseDrawer from './ExpenseDrawer'
+import ExpenseReportTab from './ExpenseReportTab'
 import { PAID_BY_LABEL, money, periodRange } from './expenseFormat'
 
-const TABS = [
-  { key: 'expenses', label: 'Expenses', icon: Receipt },
-  { key: 'regular', label: 'Regular expenses', icon: CalendarClock },
-]
+// The three parts of Expenses, opened from the side menu (Expenses › Expenses / Regular
+// expenses / Report) — there are no tabs on the page, so the menu is the one place to switch.
+const SECTIONS = {
+  expenses: { title: 'Expenses', intro: 'Everything the business spends money on. Each expense is posted to the accounts automatically.' },
+  regular: {
+    title: 'Regular expenses',
+    intro: 'Rent, salaries, casual wages, subscriptions… Set each one up once — when it falls due it appears under Expenses to record or skip.',
+  },
+  report: { title: 'Expense report', intro: 'What was spent in a period, by category, payment method and who recorded it — to print or save.' },
+}
 
 const PERIODS = [
   ['THIS_MONTH', 'This month'],
@@ -34,7 +41,7 @@ const PERIODS = [
 // entry posted automatically, and what was spent per category for the chosen period.
 export default function ExpensesPage() {
   const { can } = useAuth()
-  const canRecord = can('CASH_MANAGE')
+  const canRecord = can('EXPENSE_RECORD')
 
   const [period, setPeriod] = useState('THIS_MONTH')
   const [range, setRange] = useState(() => periodRange('THIS_MONTH'))
@@ -42,6 +49,8 @@ export default function ExpensesPage() {
   const [method, setMethod] = useState('')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
+  const [recordedById, setRecordedById] = useState('')
+  const [recorders, setRecorders] = useState([])
   const q = useDebouncedValue(search, 300)
   const [page, setPage] = useState(0)
 
@@ -57,12 +66,26 @@ export default function ExpensesPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [recording, setRecording] = useState(false)
   const [selected, setSelected] = useState(null)
-  const [tab, setTab] = useState('expenses')
+  // Which part is shown comes from the address: /expenses, /expenses/regular, /expenses/report.
+  const { tab: tabParam } = useParams()
+  const tab = SECTIONS[tabParam] ? tabParam : 'expenses'
+  // "+ New → Record expense" lands here with ?record=1.
+  const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    if (searchParams.get('record') !== '1') return
+    // The link already points at the Expenses page; just open the form.
+    if (canRecord) setRecording(true)
+    setSearchParams({}, { replace: true })
+  }, [searchParams, canRecord, setSearchParams])
 
   useEffect(() => {
     axiosClient
       .get('/expenses/categories')
       .then((res) => setCategories(res.data.data))
+      .catch(() => {})
+    axiosClient
+      .get('/expenses/recorders')
+      .then((res) => setRecorders(res.data.data))
       .catch(() => {})
   }, [])
 
@@ -74,7 +97,7 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     setPage(0)
-  }, [categoryId, method, status, q])
+  }, [categoryId, method, status, q, recordedById])
 
   useEffect(() => {
     if (!range.from || !range.to) return
@@ -86,6 +109,7 @@ export default function ExpensesPage() {
     if (method) params.method = method
     if (status) params.status = status
     if (q.trim()) params.q = q.trim()
+    if (recordedById) params.recordedById = recordedById
     Promise.all([
       axiosClient.get('/expenses', { params }),
       axiosClient.get('/expenses/summary', {
@@ -102,7 +126,7 @@ export default function ExpensesPage() {
     return () => {
       cancelled = true
     }
-  }, [range, categoryId, method, status, q, page, reloadKey])
+  }, [range, categoryId, method, status, q, recordedById, page, reloadKey])
 
   const reload = () => setReloadKey((k) => k + 1)
   const expenses = data.content
@@ -111,8 +135,8 @@ export default function ExpensesPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-navy-800">Expenses</h2>
-          <p className="text-navy-400">Everything the business spends money on. Each expense is posted to the accounts automatically.</p>
+          <h2 className="text-2xl font-bold text-navy-800">{SECTIONS[tab].title}</h2>
+          <p className="text-navy-400">{SECTIONS[tab].intro}</p>
         </div>
         {canRecord && tab === 'expenses' && (
           <Button onClick={() => setRecording(true)} className="shrink-0">
@@ -121,10 +145,11 @@ export default function ExpensesPage() {
         )}
       </div>
 
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
       {tab === 'regular' ? (
         <RecurringExpensesTab categories={categories} canManage={canRecord} onChanged={reload} />
+      ) : tab === 'report' ? (
+        <ExpenseReportTab key={reloadKey} categories={categories} onOpenExpense={setSelected} />
       ) : (
         <>
           <DueExpensesPanel reloadKey={reloadKey} canRecord={canRecord} onRecorded={reload} />
@@ -239,6 +264,19 @@ export default function ExpensesPage() {
               <option value="RECORDED">Recorded only</option>
               <option value="VOIDED">Voided only</option>
             </select>
+            <select
+              value={recordedById}
+              onChange={(e) => setRecordedById(e.target.value)}
+              aria-label="Recorded by"
+              className="rounded-md border border-navy-200 bg-white px-3 py-2 text-sm text-navy-700"
+            >
+              <option value="">Recorded by anyone</option>
+              {recorders.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.fullName}
+                </option>
+              ))}
+            </select>
           </div>
 
           {error && <ErrorState message={error} />}
@@ -258,8 +296,10 @@ export default function ExpensesPage() {
                         <p className={`truncate font-medium ${e.status === 'VOIDED' ? 'text-navy-400 line-through' : 'text-navy-800'}`}>
                           {e.description}
                         </p>
-                        <p className="truncate text-xs text-navy-500">
+                        <p className="flex items-center gap-1 truncate text-xs text-navy-500">
+                          {e.receiptCount > 0 && <Paperclip size={12} className="shrink-0" aria-label="Receipt attached" />}
                           {e.expenseDate} · {e.categoryName} · {PAID_BY_LABEL[e.paidMethod]}
+                          {e.createdByName && ` · ${e.createdByName}`}
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -280,11 +320,12 @@ export default function ExpensesPage() {
                     <th className="px-4 py-3 font-medium">Description</th>
                     <th className="px-4 py-3 font-medium">Category</th>
                     <th className="px-4 py-3 font-medium">Paid by</th>
+                    <th className="px-4 py-3 font-medium">Recorded by</th>
                     <th className="px-4 py-3 text-right font-medium">Amount</th>
                   </tr>
                 </thead>
                 {loading ? (
-                  <SkeletonRows rows={6} columns={6} />
+                  <SkeletonRows rows={6} columns={7} />
                 ) : (
                   <tbody className="divide-y divide-navy-100">
                     {expenses.map((e) => {
@@ -294,7 +335,12 @@ export default function ExpensesPage() {
                           <td className="whitespace-nowrap px-4 py-3 text-navy-600">{e.expenseDate}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-navy-500">{e.expenseNumber}</td>
                           <td className="px-4 py-3">
-                            <p className={`font-medium ${voided ? 'text-navy-400 line-through' : 'text-navy-800'}`}>{e.description}</p>
+                            <p className={`flex items-center gap-1.5 font-medium ${voided ? 'text-navy-400 line-through' : 'text-navy-800'}`}>
+                              {e.description}
+                              {e.receiptCount > 0 && (
+                                <Paperclip size={13} className="shrink-0 text-navy-400" aria-label={`${e.receiptCount} receipt${e.receiptCount === 1 ? '' : 's'} attached`} />
+                              )}
+                            </p>
                             {(e.payee || voided) && (
                               <p className="text-xs text-navy-400">
                                 {e.payee}
@@ -312,6 +358,7 @@ export default function ExpensesPage() {
                             {PAID_BY_LABEL[e.paidMethod]}
                             {e.paidAccountLabel && <span className="block text-xs text-navy-400">{e.paidAccountLabel}</span>}
                           </td>
+                          <td className="px-4 py-3 text-navy-600">{e.createdByName ?? '—'}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-right">
                             <span className={`font-medium tabular-nums ${voided ? 'text-navy-400 line-through' : 'text-navy-800'}`}>
                               {money(e.amount)}
@@ -346,6 +393,10 @@ export default function ExpensesPage() {
         onChanged={(updated) => {
           setSelected(updated)
           reload()
+        }}
+        onReceiptsChanged={(count) => {
+          setSelected((s) => (s ? { ...s, receiptCount: count } : s))
+          setData((d) => ({ ...d, content: d.content.map((x) => (x.id === selected?.id ? { ...x, receiptCount: count } : x)) }))
         }}
       />
     </div>

@@ -29,7 +29,7 @@ public class Expense {
     @Column(name = "expense_date", nullable = false)
     private LocalDate expenseDate;
 
-    // An EXPENSE account from the chart of accounts, e.g. 5330 Fuel and transport.
+    // An EXPENSE account from the chart of accounts, e.g. 5335 Fuel.
     @ManyToOne(optional = false)
     @JoinColumn(name = "category_account_id")
     private Account category;

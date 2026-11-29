@@ -11,8 +11,9 @@ import { ErrorState } from '../../components/ui/ListStates'
 // lands in "Other" so a newly added permission still shows up.
 const GROUPS = [
   { label: 'Inventory', codes: ['PRODUCT_VIEW', 'PRODUCT_CREATE', 'PRODUCT_UPDATE', 'PRODUCT_DELETE', 'CATALOG_MANAGE', 'STOCK_ADJUST', 'STOCK_RECEIVE', 'STOCK_REQUEST_CREATE', 'STOCK_REQUEST_APPROVE', 'RETURN_PROCESS'] },
-  { label: 'Sales', codes: ['SALE_VIEW', 'SALE_CREATE', 'SALE_REVERSE', 'SALE_CREDIT_OVERRIDE', 'CUSTOMER_MANAGE', 'PAYMENT_RECORD'] },
+  { label: 'Sales', codes: ['SALE_VIEW', 'SALE_CREATE', 'SALE_REVERSE', 'SALE_CREDIT_OVERRIDE', 'SALE_PRICE_APPROVE', 'CUSTOMER_MANAGE', 'PAYMENT_RECORD'] },
   { label: 'Purchasing', codes: ['PURCHASE_VIEW', 'PURCHASE_MANAGE', 'SUPPLIER_PAYMENT_RECORD'] },
+  { label: 'Expenses', codes: ['EXPENSE_VIEW', 'EXPENSE_RECORD'] },
   { label: 'Accounting', codes: ['ACCOUNTING_VIEW', 'ACCOUNT_MANAGE', 'JOURNAL_POST', 'PERIOD_CLOSE', 'CASH_MANAGE', 'ASSET_MANAGE'] },
   { label: 'Reports', codes: ['REPORT_VIEW', 'FINANCIAL_REPORT_VIEW'] },
   { label: 'Administration', codes: ['USER_VIEW', 'USER_MANAGE', 'USER_INVITE', 'ROLE_MANAGE', 'SETTINGS_MANAGE', 'AUDIT_VIEW'] },

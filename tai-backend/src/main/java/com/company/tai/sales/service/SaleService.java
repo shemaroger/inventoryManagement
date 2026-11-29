@@ -36,6 +36,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class SaleService {
 
+    public static final String APPROVE_PERMISSION = "SALE_PRICE_APPROVE";
+
     private final SaleRepository saleRepository;
     private final CustomerService customerService;
     private final ProductRepository productRepository;
@@ -47,6 +49,8 @@ public class SaleService {
     private final DocumentNumberService documentNumberService;
     private final SalePaymentRepository salePaymentRepository;
     private final PaymentAccountService paymentAccountService;
+    private final SalePricingService pricingService;
+    private final com.company.tai.notification.service.NotificationService notificationService;
 
     // Both reads need @Transactional: same open-in-view=false / lazy-collection reasoning as
     // PurchaseOrderService.search()/getById() — toDto() touches sale.getLines() after the
@@ -82,7 +86,9 @@ public class SaleService {
         }
         applyDeposit(sale, request);
 
-        return toDto(saleRepository.save(sale));
+        Sale saved = saleRepository.save(sale);
+        askForPriceApproval(saved);
+        return toDto(saved);
     }
 
     // Nothing has moved yet for a quotation or a confirmed sale, so everything can still change:
@@ -107,7 +113,11 @@ public class SaleService {
             sale.getLines().add(buildLine(sale, lineReq));
         }
         applyDeposit(sale, request);
-        return toDto(saleRepository.save(sale));
+        // An approval covers the prices it was given for; edited prices need a new look.
+        clearPriceApproval(sale);
+        Sale saved = saleRepository.save(sale);
+        askForPriceApproval(saved);
+        return toDto(saved);
     }
 
     // How the money paid now is recorded. A CASH sale is paid in full, possibly split across
@@ -192,7 +202,105 @@ public class SaleService {
                 .quantity(lineReq.quantity())
                 .unitPrice(unitPrice)
                 .discountPercent(lineReq.discountPercent() != null ? lineReq.discountPercent() : BigDecimal.ZERO)
+                .unitCost(product.getCostPrice())
                 .build();
+    }
+
+    // ---------- profit and the minimum margin ----------
+
+    // Profit for lines being typed, before anything is saved — what the sale form shows live.
+    @Transactional(readOnly = true)
+    public SaleProfitDto previewProfit(ProfitPreviewRequest request) {
+        BigDecimal companyDefault = pricingService.defaultMinMargin();
+        List<LineProfit> lines = request.lines().stream().map(l -> {
+            Product product = productRepository.findById(l.productId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + l.productId()));
+            return pricingService.evaluate(product, l.quantity(), l.unitPrice() != null ? l.unitPrice() : product.getSellingPrice(),
+                    l.discountPercent(), product.getCostPrice(), companyDefault);
+        }).toList();
+        return summarize(lines, null, true);
+    }
+
+    // A manager allows this sale's prices even though some are below the minimum margin.
+    @Transactional
+    public SaleDto approvePrices(Long id, ApprovePricesRequest request) {
+        Sale sale = findForUpdateOrThrow(id);
+        if (sale.getStatus() != SaleStatus.QUOTATION && sale.getStatus() != SaleStatus.CONFIRMED) {
+            throw new BusinessRuleException("Only a quotation or a confirmed sale can have its prices approved (Sale #" + id
+                    + " is " + sale.getStatus() + ")");
+        }
+        if (linesBelowMinimum(sale).isEmpty()) {
+            throw new BusinessRuleException("Every price on Sale #" + id + " already meets the minimum margin — nothing to approve");
+        }
+        sale.setPriceApprovedBy(currentUser());
+        sale.setPriceApprovedAt(java.time.Instant.now());
+        sale.setPriceApprovalNote(request != null && request.note() != null && !request.note().isBlank() ? request.note().trim() : null);
+        return toDto(sale);
+    }
+
+    private List<String> linesBelowMinimum(Sale sale) {
+        BigDecimal companyDefault = pricingService.defaultMinMargin();
+        List<String> below = new ArrayList<>();
+        for (SaleLine line : sale.getLines()) {
+            LineProfit p = profitOf(line, companyDefault);
+            if (p.belowMinimum()) {
+                below.add(line.getProduct().getName() + " at " + money(p.netUnitPrice()) + " (lowest allowed "
+                        + money(p.minUnitPrice()) + " for a " + p.minMarginPercent().stripTrailingZeros().toPlainString() + "% margin)");
+            }
+        }
+        return below;
+    }
+
+    private void clearPriceApproval(Sale sale) {
+        sale.setPriceApprovedBy(null);
+        sale.setPriceApprovedAt(null);
+        sale.setPriceApprovalNote(null);
+    }
+
+    // Tells the people who can approve that a sale is waiting for them — unless whoever saved it
+    // can approve it themselves.
+    private void askForPriceApproval(Sale sale) {
+        if (canApprovePrices()) return;
+        List<String> below = linesBelowMinimum(sale);
+        if (below.isEmpty()) return;
+        User by = currentUser();
+        notificationService.send(notificationService.usersWithAnyPermission(java.util.Set.of(APPROVE_PERMISSION), by),
+                new com.company.tai.notification.dto.NotificationMessage(
+                        com.company.tai.notification.entity.NotificationType.SALE_PRICE_APPROVAL,
+                        com.company.tai.notification.entity.NotificationSeverity.WARNING,
+                        "Sale #" + sale.getId() + " for " + sale.getCustomer().getName() + " needs price approval",
+                        (by != null ? by.getFullName() : "Someone") + " priced it below the minimum margin:\n• "
+                                + String.join("\n• ", below),
+                        "/sales/" + sale.getId(), false));
+    }
+
+    private LineProfit profitOf(SaleLine line, BigDecimal companyDefault) {
+        return pricingService.evaluate(line.getProduct(), line.getQuantity(), line.getUnitPrice(), line.getDiscountPercent(),
+                line.getUnitCost(), companyDefault);
+    }
+
+    private SaleProfitDto summarize(List<LineProfit> lines, Sale sale, boolean withLines) {
+        BigDecimal revenue = lines.stream().map(LineProfit::revenue).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal cost = lines.stream().map(LineProfit::cost).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal profit = revenue.subtract(cost);
+        int below = (int) lines.stream().filter(LineProfit::belowMinimum).count();
+        boolean approved = sale != null && sale.getPriceApprovedAt() != null;
+        boolean open = sale == null || sale.getStatus() == SaleStatus.QUOTATION || sale.getStatus() == SaleStatus.CONFIRMED;
+        return new SaleProfitDto(revenue, cost, profit, SalePricingService.marginPercent(profit, revenue), below,
+                below > 0 && !approved && open,
+                sale != null && sale.getPriceApprovedBy() != null ? sale.getPriceApprovedBy().getFullName() : null,
+                sale != null ? sale.getPriceApprovedAt() : null,
+                sale != null ? sale.getPriceApprovalNote() : null,
+                withLines ? lines : List.of());
+    }
+
+    private static String money(BigDecimal amount) {
+        return String.format("%,.2f", amount);
+    }
+
+    private boolean canApprovePrices() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(APPROVE_PERMISSION));
     }
 
     // A quotation becoming CONFIRMED is a commitment from the customer, but stock hasn't moved
@@ -231,6 +339,22 @@ public class SaleService {
         Sale sale = findForUpdateOrThrow(id);
         if (sale.getStatus() != SaleStatus.CONFIRMED) {
             throw new BusinessRuleException("Only a CONFIRMED sale can be completed (current status: " + sale.getStatus() + ")");
+        }
+
+        // The cost the goods go out at — the same figure posted to Cost of Goods Sold below.
+        sale.getLines().forEach(line -> line.setUnitCost(line.getProduct().getCostPrice()));
+        if (sale.getPriceApprovedAt() == null) {
+            List<String> below = linesBelowMinimum(sale);
+            if (!below.isEmpty()) {
+                if (!canApprovePrices()) {
+                    throw new BusinessRuleException("This sale is priced below the minimum margin and needs a manager's approval first: "
+                            + String.join("; ", below));
+                }
+                // Completed by someone allowed to approve: that is the approval.
+                sale.setPriceApprovedBy(currentUser());
+                sale.setPriceApprovedAt(java.time.Instant.now());
+                sale.setPriceApprovalNote("Approved on completion");
+            }
         }
 
         if (override && !currentUserCanOverrideCreditLimit()) {
@@ -365,12 +489,16 @@ public class SaleService {
     }
 
     SaleDto toDto(Sale sale) {
-        List<SaleLineDto> lineDtos = sale.getLines().stream()
-                .map(l -> new SaleLineDto(
-                        l.getId(), l.getProduct().getId(), l.getProduct().getName(), l.getProduct().getSku(),
-                        l.getQuantity(), l.getUnitPrice(), l.getDiscountPercent(), lineTotal(l)
-                ))
-                .toList();
+        BigDecimal companyDefault = pricingService.defaultMinMargin();
+        List<LineProfit> profits = sale.getLines().stream().map(l -> profitOf(l, companyDefault)).toList();
+        List<SaleLineDto> lineDtos = new ArrayList<>();
+        for (int i = 0; i < sale.getLines().size(); i++) {
+            SaleLine l = sale.getLines().get(i);
+            lineDtos.add(new SaleLineDto(
+                    l.getId(), l.getProduct().getId(), l.getProduct().getName(), l.getProduct().getSku(),
+                    l.getQuantity(), l.getUnitPrice(), l.getDiscountPercent(), lineTotal(l), profits.get(i)
+            ));
+        }
 
         BigDecimal subtotal = saleTotal(sale);
         BigDecimal vatAmount = VatConstants.vatOn(subtotal);
@@ -388,7 +516,8 @@ public class SaleService {
                         p.getAccount() != null ? p.getAccount().label() : null, p.getAmount())).toList(),
                 sale.getNotes(),
                 sale.getCreatedBy() != null ? sale.getCreatedBy().getFullName() : null,
-                sale.getCreatedAt(), sale.getUpdatedAt()
+                sale.getCreatedAt(), sale.getUpdatedAt(),
+                summarize(profits, sale, false)
         );
     }
 }

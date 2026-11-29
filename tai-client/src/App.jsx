@@ -48,7 +48,8 @@ import VatReportPage from './pages/vat/VatReportPage'
 import ProfitLossPage from './pages/financials/ProfitLossPage'
 import CashFlowPage from './pages/financials/CashFlowPage'
 import BalanceSheetPage from './pages/financials/BalanceSheetPage'
-import AnalyticsPage from './pages/analytics/AnalyticsPage'
+import ReportsIndexPage from './pages/reportCentre/ReportsIndexPage'
+import ReportPage from './pages/reportCentre/ReportPage'
 import NotificationsPage from './pages/notifications/NotificationsPage'
 
 export default function App() {
@@ -107,7 +108,8 @@ export default function App() {
               <Route path="/accounts/:id/ledger" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><AccountLedgerPage /></ProtectedRoute>} />
               <Route path="/journal-entries" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><JournalEntriesList /></ProtectedRoute>} />
               <Route path="/journal-entries/new" element={<ProtectedRoute perm="JOURNAL_POST"><JournalEntryFormPage /></ProtectedRoute>} />
-              <Route path="/expenses" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><ExpensesPage /></ProtectedRoute>} />
+              <Route path="/expenses" element={<ProtectedRoute perm={['EXPENSE_VIEW', 'EXPENSE_RECORD']}><ExpensesPage /></ProtectedRoute>} />
+              <Route path="/expenses/:tab" element={<ProtectedRoute perm={['EXPENSE_VIEW', 'EXPENSE_RECORD']}><ExpensesPage /></ProtectedRoute>} />
               <Route path="/fixed-assets" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><FixedAssetsPage /></ProtectedRoute>} />
               <Route path="/accounting-health" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><AccountingHealthPage /></ProtectedRoute>} />
               <Route path="/opening-balances" element={<ProtectedRoute perm="ACCOUNTING_VIEW"><OpeningBalancesPage /></ProtectedRoute>} />
@@ -117,7 +119,10 @@ export default function App() {
               <Route path="/reports/profit-loss" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><ProfitLossPage /></ProtectedRoute>} />
               <Route path="/reports/cash-flow" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><CashFlowPage /></ProtectedRoute>} />
               <Route path="/reports/balance-sheet" element={<ProtectedRoute perm="FINANCIAL_REPORT_VIEW"><BalanceSheetPage /></ProtectedRoute>} />
-              <Route path="/analytics" element={<ProtectedRoute perm="REPORT_VIEW"><AnalyticsPage /></ProtectedRoute>} />
+              <Route path="/reports" element={<ProtectedRoute perm="REPORT_VIEW"><ReportsIndexPage /></ProtectedRoute>} />
+              <Route path="/reports/r/:key" element={<ProtectedRoute perm="REPORT_VIEW"><ReportPage /></ProtectedRoute>} />
+              {/* Analytics' reports now live in Reports. */}
+              <Route path="/analytics" element={<Navigate to="/reports" replace />} />
             </Route>
           </Routes>
         </BrowserRouter>

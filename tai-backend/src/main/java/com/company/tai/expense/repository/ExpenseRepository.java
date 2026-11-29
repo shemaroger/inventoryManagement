@@ -36,6 +36,14 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long>, JpaSpec
 
     Optional<Expense> findFirstByRecurringExpenseIdAndStatusOrderByDueDateDescIdDesc(Long id, com.company.tai.expense.entity.ExpenseStatus status);
 
+    // Recorded expenses since a date, newest first — for the dropdown suggestions.
+    @Query("SELECT e FROM Expense e WHERE e.status = com.company.tai.expense.entity.ExpenseStatus.RECORDED "
+            + "AND e.expenseDate >= :since ORDER BY e.expenseDate DESC, e.id DESC")
+    List<Expense> findRecordedSince(@Param("since") LocalDate since);
+
+    @Query("SELECT u FROM User u WHERE u.id IN (SELECT e.createdBy.id FROM Expense e) ORDER BY u.fullName")
+    List<com.company.tai.user.entity.User> findRecorders();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM Expense e WHERE e.id = :id")
     Optional<Expense> findByIdForUpdate(@Param("id") Long id);

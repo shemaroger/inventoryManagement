@@ -63,7 +63,7 @@ export default function RowActionsMenu({ label, items }) {
               ref={menuRef}
               role="menu"
               style={{ position: 'fixed', top: position.top, right: position.right }}
-              className="z-50 w-40 origin-top-right rounded-md border border-navy-100 bg-white py-1 shadow-lg"
+              className="z-50 w-52 origin-top-right rounded-md border border-navy-100 bg-white py-1 shadow-lg"
               initial={{ opacity: 0, scale: 0.92, y: -4 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.92, y: -4, transition: { duration: 0.12 } }}

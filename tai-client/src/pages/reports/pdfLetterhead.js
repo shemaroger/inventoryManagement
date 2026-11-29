@@ -47,8 +47,31 @@ export async function loadLetterhead() {
   } catch {
     // Missing/unreachable logo shouldn't block the export either.
   }
+  if (logoDataUrl) logoDataUrl = await shrinkImage(logoDataUrl)
 
   return { company, logoDataUrl }
+}
+
+// The logo is printed about 16 mm wide, so 240 px is plenty; embedding the original made every
+// PDF several megabytes. Falls back to the original if the browser can't redraw it.
+async function shrinkImage(dataUrl, maxSide = 240) {
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image()
+      i.onload = () => resolve(i)
+      i.onerror = reject
+      i.src = dataUrl
+    })
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
+    if (scale === 1) return dataUrl
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(img.width * scale)
+    canvas.height = Math.round(img.height * scale)
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/png')
+  } catch {
+    return dataUrl
+  }
 }
 
 export function companyAddressLine(company) {

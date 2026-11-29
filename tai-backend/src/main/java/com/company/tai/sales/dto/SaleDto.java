@@ -33,5 +33,6 @@ public record SaleDto(
         String notes,
         String createdByName,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        SaleProfitDto profit
 ) {}

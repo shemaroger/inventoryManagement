@@ -50,6 +50,10 @@ public class Product {
     @Builder.Default
     private BigDecimal reorderLevel = BigDecimal.ZERO;
 
+    // Lowest margin (%) this product may be sold at without approval; null = its category's, else the company's.
+    @Column(name = "min_margin_percent")
+    private BigDecimal minMarginPercent;
+
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private boolean active = true;

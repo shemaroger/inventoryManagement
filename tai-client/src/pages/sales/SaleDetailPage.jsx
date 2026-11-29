@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, PackageCheck, Ban, AlertTriangle, CreditCard, FileText, Undo2, RotateCcw, Pencil, Printer, Wallet } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, PackageCheck, Ban, AlertTriangle, CreditCard, FileText, Undo2, RotateCcw, Pencil, Wallet } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
@@ -10,7 +10,9 @@ import { ErrorState } from '../../components/ui/ListStates'
 import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT, PAYMENT_TYPE_LABEL, METHOD_LABEL, paymentKind, isEditable } from './statusBadge'
 import SalePaymentModal from './SalePaymentModal'
 import { downloadInvoicePdf } from './invoicePdf'
+import PrintButton from './PrintButton'
 import ReverseSaleModal from './ReverseSaleModal'
+import ProfitPanel from './ProfitPanel'
 import ReturnGoodsModal from '../returns/ReturnGoodsModal'
 import ReturnsTable from '../returns/ReturnsTable'
 import { refundOptions, returnedByLine } from '../returns/returnLabels'
@@ -48,6 +50,7 @@ export default function SaleDetailPage() {
   const [downloadingReturnId, setDownloadingReturnId] = useState(null)
   const [reverseOpen, setReverseOpen] = useState(false)
   const [reversing, setReversing] = useState(false)
+  const [approving, setApproving] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -112,6 +115,19 @@ export default function SaleDetailPage() {
     }
   }
 
+  async function handleApprovePrices(note) {
+    setApproving(true)
+    try {
+      const res = await axiosClient.patch(`/sales/${id}/approve-prices`, { note: note.trim() || null })
+      setSale(res.data.data)
+      showToast('Prices approved — the sale can now be completed', { type: 'success' })
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to approve the prices', { type: 'error' })
+    } finally {
+      setApproving(false)
+    }
+  }
+
   async function handleCancel() {
     if (!window.confirm('Cancel this sale?')) return
     setActioning(true)
@@ -140,10 +156,10 @@ export default function SaleDetailPage() {
     }
   }
 
-  async function handleDocument(action) {
+  async function handleDocument(action, format = 'A4') {
     setDownloadingInvoice(action)
     try {
-      await downloadInvoicePdf(id, action)
+      await downloadInvoicePdf(id, action, format)
     } catch (err) {
       showToast(err.response?.data?.message || 'Failed to generate the document', { type: 'error' })
     } finally {
@@ -263,9 +279,11 @@ export default function SaleDetailPage() {
           )}
           {sale.status !== 'CANCELLED' && (
             <>
-              <Button variant="secondary" onClick={() => handleDocument('print')} loading={downloadingInvoice === 'print'}>
-                <Printer size={14} /> {sale.invoiceNumber ? 'Print invoice' : 'Print quotation'}
-              </Button>
+              <PrintButton
+                docName={sale.invoiceNumber ? 'invoice' : sale.status === 'CONFIRMED' ? 'proforma' : 'quotation'}
+                onPrint={(format) => handleDocument('print', format)}
+                loading={downloadingInvoice === 'print'}
+              />
               <Button variant="ghost" onClick={() => handleDocument('download')} loading={downloadingInvoice === 'download'}>
                 <FileText size={14} /> Download PDF
               </Button>
@@ -417,6 +435,16 @@ export default function SaleDetailPage() {
         </table>
         </div>
       </div>
+
+      {sale.profit && sale.status !== 'CANCELLED' && (
+        <ProfitPanel
+          summary={sale.profit}
+          lines={sale.lines.map((l) => ({ key: l.id, name: l.productName, profit: l.profit }))}
+          canApprove={can('SALE_PRICE_APPROVE')}
+          onApprove={handleApprovePrices}
+          approving={approving}
+        />
+      )}
 
       {sale.paymentType === 'CREDIT' && (
         <div className="overflow-hidden rounded-lg border border-navy-100 bg-white shadow-sm">

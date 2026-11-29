@@ -319,7 +319,7 @@ public class JournalService {
         BigDecimal vatAmount = VatConstants.vatOn(subtotal);
         BigDecimal grandTotal = subtotal.add(vatAmount);
         BigDecimal cogsTotal = sale.getLines().stream()
-                .map(l -> l.getProduct().getCostPrice().multiply(l.getQuantity()))
+                .map(l -> (l.getUnitCost() != null ? l.getUnitCost() : l.getProduct().getCostPrice()).multiply(l.getQuantity()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         List<JournalEntryLine> lines = new ArrayList<>();

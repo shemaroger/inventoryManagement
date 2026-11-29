@@ -16,5 +16,7 @@ public record ProductRequest(
         Long unitId,
         @NotNull @PositiveOrZero BigDecimal costPrice,
         @NotNull @PositiveOrZero BigDecimal sellingPrice,
-        @PositiveOrZero BigDecimal reorderLevel
+        @PositiveOrZero BigDecimal reorderLevel,
+        // Lowest margin it may be sold at without approval; null = its category's, else the company's.
+        @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("99.99") BigDecimal minMarginPercent
 ) {}

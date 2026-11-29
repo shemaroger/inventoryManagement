@@ -280,6 +280,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
                               <li key={item.to}>
                                 <NavLink
                                   to={item.to}
+                                  end={item.end}
                                   tabIndex={isOpen ? undefined : -1}
                                   className={({ isActive }) =>
                                     `relative flex items-center gap-2 rounded-md px-3 py-1.5 text-[13px] transition-colors duration-150 motion-reduce:transition-none ${

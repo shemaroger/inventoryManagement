@@ -47,6 +47,12 @@ public class CompanySettings {
     @Column(name = "logo_url")
     private String logoUrl;
 
+    // Lowest margin (%) any sale may make without a manager's approval, unless its product or
+    // category sets its own.
+    @Column(name = "min_margin_percent", nullable = false)
+    @Builder.Default
+    private java.math.BigDecimal minMarginPercent = java.math.BigDecimal.ZERO;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 

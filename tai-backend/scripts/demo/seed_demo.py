@@ -267,7 +267,7 @@ RECURRING = [
     ("Musanze shop rent", "5300", 250000, False, "MONTHLY", None, "2025-12-05", "MOBILE_MONEY", "Musanze Plaza", False),
     ("Huye shop rent", "5300", 220000, False, "MONTHLY", None, "2025-12-05", "MOBILE_MONEY", "Huye Commercial House", False),
     ("Staff salaries", "5310", 2850000, False, "MONTHLY", None, "2025-12-28", "BANK_TRANSFER", "Staff payroll", False),
-    ("Casual loaders", "5310", 18000, False, "DAILY", [1, 2, 3, 4, 5, 6], "2025-12-01", "CASH", "Daily loaders", False),
+    ("Casual loaders", "5345", 18000, False, "DAILY", [1, 2, 3, 4, 5, 6], "2025-12-01", "CASH", "Daily loaders", False),
     ("Electricity (REG)", "5320", 95000, True, "MONTHLY", None, "2025-12-10", "MOBILE_MONEY", "REG", True),
     ("Water (WASAC)", "5320", 28000, True, "MONTHLY", None, "2025-12-12", "MOBILE_MONEY", "WASAC", True),
     ("Internet and phones", "5360", 65000, False, "MONTHLY", None, "2025-12-03", "MOBILE_MONEY", "MTN Rwanda", True),
@@ -603,9 +603,11 @@ def expense(ids, day, code, description, payee, lo, hi, method, vat=False):
 def daily_expenses(ids, day):
     wd = day.isoweekday()
     if wd in (2, 5):
-        expense(ids, day, "5330", "Fuel — delivery truck", R.choice(["SP Remera", "Engen Kicukiro", "Merez Gikondo"]), 35000, 75000, "CASH")
+        expense(ids, day, "5335", "Fuel — delivery truck", R.choice(["SP Remera", "Engen Kicukiro", "Merez Gikondo"]), 35000, 75000, "CASH")
     if wd == 3 and R.random() < 0.5:
-        expense(ids, day, "5330", "Fuel — forklift and motorcycle", "SP Remera", 15000, 30000, "CASH")
+        expense(ids, day, "5335", "Fuel — forklift and motorcycle", "SP Remera", 15000, 30000, "CASH")
+    if wd in (1, 4) and R.random() < 0.6:
+        expense(ids, day, "5330", "Moto and taxi transport — deliveries and bank runs", R.choice(["Moto rider", "Yego Cabs"]), 10000, 40000, "CASH")
     if day.day in (8, 22) and R.random() < 0.6:
         expense(ids, day, "5350", "Receipt books, printer paper, pens", "Librairie Caritas", 15000, 60000, "CASH")
     if day.day == 14 and R.random() < 0.7:

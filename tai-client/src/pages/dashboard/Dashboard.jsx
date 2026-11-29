@@ -40,6 +40,7 @@ import { useAuth } from '../../context/AuthContext'
 import Badge from '../../components/ui/Badge'
 import { EmptyState } from '../../components/ui/ListStates'
 import Skeleton from '../../components/ui/Skeleton'
+import BusinessGlance, { LowStockCard } from './BusinessGlance'
 
 // ---------- palette (brand navy + orange) ----------
 // Single-series charts use the brand directly: orange for money, navy for counts.
@@ -421,7 +422,7 @@ function TopProductsCard({ products }) {
       title="Top selling products"
       icon={Trophy}
       action={
-        <Link to="/analytics" className="rounded-full border border-navy-100 px-3 py-1 text-xs font-medium text-navy-600 hover:bg-navy-50">
+        <Link to="/reports/r/items-sold" className="rounded-full border border-navy-100 px-3 py-1 text-xs font-medium text-navy-600 hover:bg-navy-50">
           View all
         </Link>
       }
@@ -958,6 +959,8 @@ export default function Dashboard() {
 
       {error && <div className="rounded-md border border-orange-300 bg-orange-50 px-4 py-3 text-sm text-orange-700">{error}</div>}
 
+      {canSeeFinancials && <BusinessGlance showFinancials={can('FINANCIAL_REPORT_VIEW')} />}
+
       {canSeeFinancials && overviewError && (
         <div className="flex flex-col gap-3 rounded-2xl border border-orange-300 bg-orange-50 px-5 py-4 text-sm text-orange-800 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-start gap-2">
@@ -1077,6 +1080,7 @@ export default function Dashboard() {
       {!canSeeFinancials && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <InventoryCard summary={summary} />
+          <LowStockCard />
           <ProductListWidget
             title="Top selling (30 days)"
             icon={ArrowUpRight}
@@ -1085,7 +1089,6 @@ export default function Dashboard() {
             emptyText="Top sellers appear once sales are completed."
             render={(p) => <p className="font-medium text-navy-800">{Number(p.quantitySold)} sold</p>}
           />
-          <ProductListWidget {...SLOW_MOVING_PROPS} />
         </div>
       )}
 
@@ -1093,9 +1096,9 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <ReorderWidget />
         <AtRiskWidget />
-        {canSeeFinancials ? <ProductListWidget {...SLOW_MOVING_PROPS} /> : <RecentActivityWidget />}
+        <ProductListWidget {...SLOW_MOVING_PROPS} />
       </div>
-      {canSeeFinancials && <RecentActivityWidget />}
+      <RecentActivityWidget />
     </div>
   )
 }

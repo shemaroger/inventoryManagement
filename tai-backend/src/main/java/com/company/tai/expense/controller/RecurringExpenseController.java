@@ -17,7 +17,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class RecurringExpenseController {
 
-    private static final String CAN_VIEW = "hasAnyAuthority('ACCOUNTING_VIEW','CASH_MANAGE')";
+    private static final String CAN_VIEW = "hasAnyAuthority('EXPENSE_VIEW','EXPENSE_RECORD')";
 
     private final RecurringExpenseService recurringExpenseService;
 
@@ -36,32 +36,32 @@ public class RecurringExpenseController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
     public ApiResponse<RecurringExpenseDto> create(@Valid @RequestBody RecurringExpenseRequest request) {
         return ApiResponse.ok("Regular expense added", recurringExpenseService.create(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
     public ApiResponse<RecurringExpenseDto> update(@PathVariable Long id, @Valid @RequestBody RecurringExpenseRequest request) {
         return ApiResponse.ok("Regular expense updated", recurringExpenseService.update(id, request));
     }
 
     @PostMapping("/{id}/record")
-    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
     public ApiResponse<ExpenseDto> record(@PathVariable Long id, @Valid @RequestBody RecordOccurrenceRequest request) {
         return ApiResponse.ok("Expense recorded", recurringExpenseService.recordOccurrence(id, request));
     }
 
     @PostMapping("/{id}/skip")
-    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
     public ApiResponse<Void> skip(@PathVariable Long id, @Valid @RequestBody SkipOccurrenceRequest request) {
         recurringExpenseService.skip(id, request);
         return ApiResponse.ok("Skipped", null);
     }
 
     @DeleteMapping("/{id}/skip/{dueDate}")
-    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
     public ApiResponse<Void> unskip(@PathVariable Long id, @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueDate) {
         recurringExpenseService.unskip(id, dueDate);
         return ApiResponse.ok("Back on the due list", null);

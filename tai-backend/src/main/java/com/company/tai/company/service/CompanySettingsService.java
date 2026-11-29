@@ -39,6 +39,18 @@ public class CompanySettingsService {
         return toDto(companySettingsRepository.save(settings));
     }
 
+    @Transactional(readOnly = true)
+    public com.company.tai.company.dto.PricingPolicyDto pricing() {
+        return new com.company.tai.company.dto.PricingPolicyDto(load().getMinMarginPercent());
+    }
+
+    @Transactional
+    public com.company.tai.company.dto.PricingPolicyDto updatePricing(com.company.tai.company.dto.PricingPolicyDto request) {
+        CompanySettings settings = load();
+        settings.setMinMarginPercent(request.minMarginPercent());
+        return pricing();
+    }
+
     private CompanySettings load() {
         return companySettingsRepository.findById(SINGLETON_ID)
                 .orElseThrow(() -> new ResourceNotFoundException("Company settings have not been initialized"));

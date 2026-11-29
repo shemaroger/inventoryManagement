@@ -8,7 +8,7 @@ import { EmptyState, ErrorState } from '../../components/ui/ListStates'
 import RecurringExpenseModal from './RecurringExpenseModal'
 import { PAID_BY_LABEL, money, today } from './expenseFormat'
 
-// The expenses that repeat, set up once. What falls due shows on the Expenses tab.
+// The expenses that repeat, set up once. What falls due shows on the Expenses page.
 export default function RecurringExpensesTab({ categories, canManage, onChanged }) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -32,10 +32,7 @@ export default function RecurringExpensesTab({ categories, canManage, onChanged 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-navy-500">
-          Rent, salaries, casual wages, subscriptions… Set each one up once — when it falls due it appears on the Expenses tab to record or skip.
-        </p>
+      <div className="flex justify-end">
         {canManage && (
           <Button onClick={() => setEditing({})} className="shrink-0">
             <Plus size={16} /> New regular expense

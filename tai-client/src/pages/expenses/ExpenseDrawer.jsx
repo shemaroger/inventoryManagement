@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import axiosClient from '../../api/axiosClient'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import Drawer from '../../components/ui/Drawer'
 import Input from '../../components/ui/Input'
 import { PAID_BY_LABEL, money } from './expenseFormat'
+import ReceiptsSection from './ReceiptsSection'
 
 function Row({ label, children }) {
   return (
@@ -18,7 +20,9 @@ function Row({ label, children }) {
 }
 
 // One expense in full, with Void for a mistake (its accounting entry is reversed; it stays listed).
-export default function ExpenseDrawer({ expense, onClose, onChanged, canVoid }) {
+export default function ExpenseDrawer({ expense, onClose, onChanged, canVoid, onReceiptsChanged }) {
+  const { can } = useAuth()
+  const canSeeJournal = can('ACCOUNTING_VIEW')
   const { showToast } = useToast()
   const [voiding, setVoiding] = useState(false)
   const [reason, setReason] = useState('')
@@ -114,7 +118,8 @@ export default function ExpenseDrawer({ expense, onClose, onChanged, canVoid }) 
               {e.createdAt && <span className="block text-xs text-navy-500">{new Date(e.createdAt).toLocaleString()}</span>}
             </Row>
           </dl>
-          {e.journalEntryId && (
+          <ReceiptsSection key={e.id} expense={e} canEdit={canVoid} onCountChange={onReceiptsChanged} />
+          {e.journalEntryId && canSeeJournal && (
             <Link to={`/journal-entries?entry=${e.journalEntryId}`} className="inline-block text-sm font-medium text-orange-600 hover:text-orange-700">
               See the accounting entry →
             </Link>

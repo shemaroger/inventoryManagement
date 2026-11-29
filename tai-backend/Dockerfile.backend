@@ -8,7 +8,7 @@ RUN mvn clean package -DskipTests -B
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 RUN addgroup -S tai && adduser -S tai -G tai \
-    && mkdir -p /app/uploads/products \
+    && mkdir -p /app/uploads/products /app/uploads/receipts \
     && chown -R tai:tai /app
 COPY --from=builder /app/target/*.jar app.jar
 RUN chown tai:tai app.jar

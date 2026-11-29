@@ -33,6 +33,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -49,6 +50,7 @@ public class ExpenseService {
     private final PaymentAccountService paymentAccountService;
     private final DocumentNumberService documentNumberService;
     private final UserRepository userRepository;
+    private final ExpenseAttachmentService attachmentService;
 
     @Transactional(readOnly = true)
     public List<ExpenseCategoryDto> categories() {
@@ -60,9 +62,19 @@ public class ExpenseService {
 
     @Transactional(readOnly = true)
     public Page<ExpenseDto> search(LocalDate from, LocalDate to, Long categoryId, SalePaymentMethod method,
-                                   ExpenseStatus status, String q, Pageable pageable) {
-        // Only the filters actually given go into the query.
+                                   ExpenseStatus status, String q, Long recordedById, Pageable pageable) {
+        Pageable sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Order.desc("expenseDate"), Sort.Order.desc("id")));
+        Page<Expense> page = expenseRepository.findAll(filters(from, to, categoryId, method, status, q, recordedById), sorted);
+        Map<Long, Long> receipts = attachmentService.counts(page.getContent().stream().map(Expense::getId).toList());
+        return page.map(e -> toDto(e, receipts.getOrDefault(e.getId(), 0L)));
+    }
+
+    // Only the filters actually given go into the query.
+    private static Specification<Expense> filters(LocalDate from, LocalDate to, Long categoryId, SalePaymentMethod method,
+                                                  ExpenseStatus status, String q, Long recordedById) {
         List<Specification<Expense>> filters = new ArrayList<>();
+        if (recordedById != null) filters.add((e, cq, cb) -> cb.equal(e.get("createdBy").get("id"), recordedById));
         if (from != null) filters.add((e, cq, cb) -> cb.greaterThanOrEqualTo(e.get("expenseDate"), from));
         if (to != null) filters.add((e, cq, cb) -> cb.lessThanOrEqualTo(e.get("expenseDate"), to));
         if (categoryId != null) filters.add((e, cq, cb) -> cb.equal(e.get("category").get("id"), categoryId));
@@ -76,14 +88,106 @@ public class ExpenseService {
                     cb.like(cb.lower(cb.coalesce(e.get("reference"), "")), like),
                     cb.like(cb.lower(e.get("expenseNumber")), like)));
         }
-        Pageable sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
-                Sort.by(Sort.Order.desc("expenseDate"), Sort.Order.desc("id")));
-        return expenseRepository.findAll(Specification.allOf(filters), sorted).map(ExpenseService::toDto);
+        return Specification.allOf(filters);
+    }
+
+    // The expense report: recorded (not voided) expenses in the period, totalled three ways.
+    @Transactional(readOnly = true)
+    public ExpenseReportDto report(LocalDate from, LocalDate to, Long categoryId, SalePaymentMethod method, Long recordedById) {
+        if (from.isAfter(to)) throw new BusinessRuleException("The start date is after the end date");
+        List<Expense> rows = expenseRepository.findAll(filters(from, to, categoryId, method, ExpenseStatus.RECORDED, null, recordedById),
+                Sort.by(Sort.Order.asc("expenseDate"), Sort.Order.asc("id")));
+        Map<Long, Long> receipts = attachmentService.counts(rows.stream().map(Expense::getId).toList());
+        List<ExpenseDto> dtos = rows.stream().map(e -> toDto(e, receipts.getOrDefault(e.getId(), 0L))).toList();
+
+        BigDecimal paid = sum(dtos, ExpenseDto::amount), vat = sum(dtos, ExpenseDto::vatAmount);
+        return new ExpenseReportDto(from, to, dtos.size(), paid, vat, paid.subtract(vat),
+                (int) dtos.stream().filter(d -> d.receiptCount() > 0).count(),
+                group(dtos, ExpenseDto::categoryCode, ExpenseDto::categoryName),
+                group(dtos, d -> d.paidMethod().name(), d -> ExpenseReportDto.methodLabel(d.paidMethod())),
+                group(dtos, d -> String.valueOf(d.createdById()), d -> d.createdByName() != null ? d.createdByName() : "Unknown"),
+                dtos);
+    }
+
+    // What to offer in the dropdowns: the last year's expenses grouped by category and wording
+    // (most used first, with how it was paid last time), then common ones not used yet.
+    @Transactional(readOnly = true)
+    public ExpenseSuggestionsDto suggestions() {
+        Map<Long, ExpenseCategoryDto> categories = new java.util.LinkedHashMap<>();
+        categories().forEach(c -> categories.put(c.id(), c));
+
+        Map<String, List<Expense>> byKey = new java.util.LinkedHashMap<>();
+        Map<String, Long> payees = new java.util.LinkedHashMap<>();
+        for (Expense e : expenseRepository.findRecordedSince(LocalDate.now().minusYears(1))) {
+            if (!categories.containsKey(e.getCategory().getId())) continue;
+            String wording = undated(e.getDescription());
+            byKey.computeIfAbsent(e.getCategory().getId() + "|" + wording.toLowerCase(), k -> new ArrayList<>()).add(e);
+            if (e.getPayee() != null) payees.merge(e.getPayee().trim(), 1L, Long::sum);
+        }
+        List<ExpenseSuggestionsDto.Item> items = new ArrayList<>(byKey.values().stream()
+                .sorted(java.util.Comparator.comparing((List<Expense> g) -> g.size()).reversed())
+                .limit(150)
+                .map(g -> {
+                    Expense last = g.get(0); // newest first
+                    return new ExpenseSuggestionsDto.Item(last.getCategory().getId(), last.getCategory().getName(),
+                            undated(last.getDescription()), g.size(), last.getAmount(), last.getPayee(), last.getPaidMethod(),
+                            last.getPaidAccount() != null ? last.getPaidAccount().getId() : null);
+                })
+                .toList());
+
+        java.util.Set<String> used = new java.util.HashSet<>(byKey.keySet());
+        for (ExpenseCategoryDto c : categories.values()) {
+            for (String wording : CommonExpenses.BY_CATEGORY.getOrDefault(c.code(), List.of())) {
+                if (used.add(c.id() + "|" + wording.toLowerCase())) {
+                    items.add(new ExpenseSuggestionsDto.Item(c.id(), c.name(), wording, 0, null, null, null, null));
+                }
+            }
+        }
+        List<String> payeeNames = payees.entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                .limit(100).map(Map.Entry::getKey).toList();
+        return new ExpenseSuggestionsDto(items, payeeNames);
+    }
+
+    // "Huye shop rent (November 2026)" and "Casual loaders (Fri 27 Nov 2026)" are offered once,
+    // without the date: a trailing bracket that mentions a year is dropped.
+    private static final java.util.regex.Pattern DATED_SUFFIX = java.util.regex.Pattern.compile("\\s*\\([^()]*\\b(19|20)\\d{2}\\b[^()]*\\)\\s*$");
+
+    static String undated(String description) {
+        String trimmed = description.trim();
+        String base = DATED_SUFFIX.matcher(trimmed).replaceFirst("").trim();
+        return base.isEmpty() ? trimmed : base;
+    }
+
+    // Everyone who has recorded an expense, for the "Recorded by" filter.
+    @Transactional(readOnly = true)
+    public List<ExpenseRecorderDto> recorders() {
+        return expenseRepository.findRecorders().stream()
+                .map(u -> new ExpenseRecorderDto(u.getId(), u.getFullName())).toList();
+    }
+
+    private static BigDecimal sum(List<ExpenseDto> rows, java.util.function.Function<ExpenseDto, BigDecimal> f) {
+        return rows.stream().map(f).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    // Biggest first.
+    private static List<ExpenseReportDto.Group> group(List<ExpenseDto> rows, java.util.function.Function<ExpenseDto, String> key,
+                                                      java.util.function.Function<ExpenseDto, String> label) {
+        Map<String, List<ExpenseDto>> byKey = new java.util.LinkedHashMap<>();
+        rows.forEach(d -> byKey.computeIfAbsent(key.apply(d), k -> new ArrayList<>()).add(d));
+        return byKey.entrySet().stream().map(en -> {
+                    List<ExpenseDto> g = en.getValue();
+                    BigDecimal p = sum(g, ExpenseDto::amount), v = sum(g, ExpenseDto::vatAmount);
+                    return new ExpenseReportDto.Group(en.getKey(), label.apply(g.get(0)), g.size(), p, v, p.subtract(v));
+                })
+                .sorted(java.util.Comparator.comparing(ExpenseReportDto.Group::paid).reversed())
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public ExpenseDto getById(Long id) {
-        return toDto(findOrThrow(id));
+        Expense e = findOrThrow(id);
+        return toDto(e, attachmentService.counts(List.of(id)).getOrDefault(id, 0L));
     }
 
     @Transactional(readOnly = true)
@@ -173,7 +277,7 @@ public class ExpenseService {
         expense.setVoidReason(request.reason().trim());
         expense.setVoidedAt(Instant.now());
         expense.setVoidedBy(currentUser());
-        return toDto(expense);
+        return toDto(expense, attachmentService.counts(List.of(id)).getOrDefault(id, 0L));
     }
 
     private Expense findOrThrow(Long id) {
@@ -190,6 +294,10 @@ public class ExpenseService {
     }
 
     public static ExpenseDto toDto(Expense e) {
+        return toDto(e, 0);
+    }
+
+    public static ExpenseDto toDto(Expense e, long receiptCount) {
         return new ExpenseDto(
                 e.getId(), e.getExpenseNumber(), e.getExpenseDate(),
                 e.getCategory().getId(), e.getCategory().getCode(), e.getCategory().getName(),
@@ -205,7 +313,9 @@ public class ExpenseService {
                 e.getStatus(), e.getVoidReason(), e.getVoidedAt(),
                 e.getVoidedBy() != null ? e.getVoidedBy().getFullName() : null,
                 e.getCreatedBy() != null ? e.getCreatedBy().getFullName() : null,
-                e.getCreatedAt()
+                e.getCreatedAt(),
+                e.getCreatedBy() != null ? e.getCreatedBy().getId() : null,
+                receiptCount
         );
     }
 }

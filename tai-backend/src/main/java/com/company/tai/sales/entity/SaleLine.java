@@ -33,4 +33,9 @@ public class SaleLine {
     @Column(name = "discount_percent", nullable = false)
     @Builder.Default
     private BigDecimal discountPercent = BigDecimal.ZERO;
+
+    // Cost of one unit: the product's cost price when the line was saved, fixed at completion to
+    // the cost posted to Cost of Goods Sold.
+    @Column(name = "unit_cost")
+    private BigDecimal unitCost;
 }

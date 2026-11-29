@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, ShoppingCart, Eye, Pencil, Printer, FileText, Ban, History } from 'lucide-react'
+import { Plus, ShoppingCart, Eye, Pencil, Printer, FileText, Ban, History, Receipt } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
@@ -14,6 +14,7 @@ import useDebouncedValue from '../../hooks/useDebouncedValue'
 import RowActionsMenu from '../../components/ui/RowActionsMenu'
 import { useToast } from '../../components/ui/ToastProvider'
 import { downloadInvoicePdf } from './invoicePdf'
+import { savedPrintFormat } from './printFormat'
 import { saleDraftKey, readDraft, writeDraft } from './saleDraft'
 import { SALE_STATUS_VARIANT, SALE_STATUS_LABEL, PAYMENT_TYPE_VARIANT, PAYMENT_TYPE_LABEL, paymentKind, isEditable } from './statusBadge'
 
@@ -82,9 +83,12 @@ export default function SalesList() {
     }
   }, [customerFilter, statusFilter, debouncedSearch, page, reloadKey])
 
-  async function printOrDownload(sale, action) {
+  // The POS roll width last chosen on this device (80 mm unless 58 mm was picked).
+  const posFormat = () => (savedPrintFormat() === 'POS58' ? 'POS58' : 'POS80')
+
+  async function printOrDownload(sale, action, format = 'A4') {
     try {
-      await downloadInvoicePdf(sale.id, action)
+      await downloadInvoicePdf(sale.id, action, format)
     } catch (err) {
       showToast(err.response?.data?.message || 'Failed to generate the document', { type: 'error' })
     }
@@ -109,7 +113,8 @@ export default function SalesList() {
       ...(editable ? [{ label: 'Edit', icon: <Pencil size={14} />, onClick: () => navigate(`/sales/${sale.id}/edit`) }] : []),
       ...(sale.status !== 'CANCELLED'
         ? [
-            { label: `Print ${docName}`, icon: <Printer size={14} />, onClick: () => printOrDownload(sale, 'print') },
+            { label: `Print ${docName} (A4)`, icon: <Printer size={14} />, onClick: () => printOrDownload(sale, 'print') },
+            { label: `Print ${docName} (POS)`, icon: <Receipt size={14} />, onClick: () => printOrDownload(sale, 'print', posFormat()) },
             { label: 'Download PDF', icon: <FileText size={14} />, onClick: () => printOrDownload(sale, 'download') },
           ]
         : []),
@@ -185,11 +190,12 @@ export default function SalesList() {
                 <th className="px-4 py-3 font-medium">Payment</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium text-right">Total (incl. VAT)</th>
+                <th className="px-4 py-3 font-medium text-right">Profit</th>
                 <th className="w-12 px-2 py-3"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             {loading ? (
-              <SkeletonRows rows={6} columns={9} />
+              <SkeletonRows rows={6} columns={10} />
             ) : (
               !error &&
               sales.length > 0 && (
@@ -210,9 +216,19 @@ export default function SalesList() {
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant={SALE_STATUS_VARIANT[s.status]}>{SALE_STATUS_LABEL[s.status]}</Badge>
+                        {s.profit?.needsApproval && (
+                          <Badge variant="orange" className="ml-1">Needs approval</Badge>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums font-medium text-navy-800">
                         {Number(s.totalAmount).toFixed(2)}
+                      </td>
+                      <td
+                        className={`whitespace-nowrap px-4 py-3 text-right tabular-nums ${Number(s.profit?.profit) < 0 ? 'text-red-600' : 'text-navy-600'}`}
+                        title={s.profit?.marginPercent != null ? `${Number(s.profit.marginPercent).toFixed(1)}% margin` : undefined}
+                      >
+                        {s.profit ? Number(s.profit.profit).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
+                        {s.profit?.marginPercent != null && <span className="ml-1 text-xs text-navy-400">{Number(s.profit.marginPercent).toFixed(0)}%</span>}
                       </td>
                       <td className="px-2 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <RowActionsMenu label={`Actions for sale #${s.id}`} items={rowActions(s)} />

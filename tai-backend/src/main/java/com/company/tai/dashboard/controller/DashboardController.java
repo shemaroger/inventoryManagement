@@ -41,6 +41,19 @@ public class DashboardController {
         return ApiResponse.ok(dashboardOverviewService.overview(days));
     }
 
+    // Sales today / this week / this month / this year, profit, stock and who owes what.
+    @GetMapping("/position")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    public ApiResponse<DashboardPositionDto> position() {
+        return ApiResponse.ok(dashboardService.position());
+    }
+
+    // Low-stock list for everyone: knowing what's running out isn't financial information.
+    @GetMapping("/low-stock")
+    public ApiResponse<List<LowStockItemDto>> lowStock() {
+        return ApiResponse.ok(dashboardService.lowStock());
+    }
+
     @GetMapping("/top-products")
     public ApiResponse<List<TopProductDto>> topProducts(
             @RequestParam(defaultValue = "10") int limit,

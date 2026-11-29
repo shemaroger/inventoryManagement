@@ -18,4 +18,8 @@ public class Category {
     @ManyToOne
     @JoinColumn(name = "parent_id")
     private Category parent;
+
+    // Lowest margin (%) a sale of this category may make without approval; null = company default.
+    @Column(name = "min_margin_percent")
+    private java.math.BigDecimal minMarginPercent;
 }

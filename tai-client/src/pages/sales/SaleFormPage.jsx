@@ -15,6 +15,8 @@ import { accountsFor, useReceivingAccounts } from './receivingAccounts'
 import { saleDraftKey, readDraft, writeDraft } from './saleDraft'
 import { ErrorState } from '../../components/ui/ListStates'
 import { todayIso } from '../../utils/dates'
+import { money } from '../../utils/money'
+import ProfitPanel from './ProfitPanel'
 
 const emptyLine = { productId: '', quantity: '', unitPrice: '', discountPercent: '0' }
 const emptyPart = { method: 'CASH', accountId: '', amount: '' }
@@ -47,7 +49,7 @@ export default function SaleFormPage() {
   const { id } = useParams()
   const isEdit = Boolean(id)
   const { showToast } = useToast()
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const draftKey = saleDraftKey(user?.userId, isEdit ? id : null)
   const baseline = useRef(null) // the form as it was before any typing
   const [draftReady, setDraftReady] = useState(false)
@@ -71,6 +73,10 @@ export default function SaleFormPage() {
   const [lines, setLines] = useState([{ ...emptyLine }])
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
+  // Expected profit, worked out by the server as the lines are typed (the same rule that decides
+  // whether the sale needs a manager's approval at completion).
+  const [preview, setPreview] = useState(null) // { lines: [index], summary }
+  const [previewLoading, setPreviewLoading] = useState(false)
 
   const [customerModalOpen, setCustomerModalOpen] = useState(false)
   const [creatingCustomer, setCreatingCustomer] = useState(false)
@@ -268,6 +274,42 @@ export default function SaleFormPage() {
   function lineTotal(l) {
     return lineSubtotal(l) - lineDiscountAmount(l)
   }
+
+  const priced = lines
+    .map((l, index) => ({ l, index }))
+    .filter(({ l }) => l.productId && Number(l.quantity) > 0 && l.unitPrice !== '' && Number(l.unitPrice) >= 0)
+  const previewKey = JSON.stringify(priced.map(({ l }) => [l.productId, l.quantity, l.unitPrice, l.discountPercent]))
+  useEffect(() => {
+    const items = JSON.parse(previewKey)
+    if (items.length === 0) {
+      setPreview(null)
+      return
+    }
+    let cancelled = false
+    setPreviewLoading(true)
+    const timer = setTimeout(() => {
+      axiosClient
+        .post('/sales/profit-preview', {
+          lines: items.map(([productId, quantity, unitPrice, discountPercent]) => ({
+            productId: Number(productId),
+            quantity: Number(quantity),
+            unitPrice: Number(unitPrice),
+            discountPercent: Number(discountPercent) || 0,
+          })),
+        })
+        .then((res) => !cancelled && setPreview({ key: previewKey, data: res.data.data }))
+        .catch(() => !cancelled && setPreview(null))
+        .finally(() => !cancelled && setPreviewLoading(false))
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [previewKey])
+  // Line index -> its profit, while the preview still matches what's on screen.
+  const lineProfit = {}
+  if (preview) priced.forEach(({ index }, i) => (lineProfit[index] = preview.data.lines[i]))
+  const productName = (productId) => products.find((p) => String(p.id) === String(productId))?.name ?? 'Product'
 
   const subtotal = lines.reduce((sum, l) => sum + lineSubtotal(l), 0)
   const discountTotal = lines.reduce((sum, l) => sum + lineDiscountAmount(l), 0)
@@ -523,6 +565,15 @@ export default function SaleFormPage() {
                       {short && ' — exceeds what is currently available'}
                     </p>
                   )}
+                  {lineProfit[i] && !lineProfit[i].costMissing && (
+                    <p className={`mt-1 flex flex-wrap items-center gap-x-1 text-xs ${lineProfit[i].belowMinimum ? 'font-medium text-orange-700' : Number(lineProfit[i].profit) < 0 ? 'text-red-600' : 'text-green-700'}`}>
+                      {lineProfit[i].belowMinimum && <AlertTriangle size={12} />}
+                      Profit {money(lineProfit[i].profit)} ({Number(lineProfit[i].marginPercent ?? 0).toFixed(1)}%)
+                      {lineProfit[i].belowMinimum
+                        ? ` — below the minimum. Lowest price without approval: ${money(lineProfit[i].minUnitPrice)} per unit`
+                        : ` · cost ${money(lineProfit[i].unitCost)} per unit`}
+                    </p>
+                  )}
                 </div>
               )
             })}
@@ -561,6 +612,14 @@ export default function SaleFormPage() {
             )}
           </div>
         </div>
+
+        <ProfitPanel
+          live
+          loading={previewLoading}
+          summary={preview?.data}
+          canApprove={can('SALE_PRICE_APPROVE')}
+          lines={priced.map(({ l, index }) => ({ key: index, name: productName(l.productId), profit: lineProfit[index] }))}
+        />
 
         <div className="flex justify-end gap-2 border-t border-navy-100 pt-4">
           <Button

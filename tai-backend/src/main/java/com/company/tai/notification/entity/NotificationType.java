@@ -7,5 +7,7 @@ public enum NotificationType {
     STOCK_REQUEST_REJECTED,
     STOCK_REQUEST_ORDERED,
     // The accounting watchdog found a problem in the books.
-    ACCOUNTING_ALERT
+    ACCOUNTING_ALERT,
+    // A sale is priced below the minimum margin and waits for a manager.
+    SALE_PRICE_APPROVAL
 }

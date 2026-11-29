@@ -37,6 +37,7 @@ services:
       FRONTEND_URL: https://mapleco-tai.com
       CORS_ORIGINS: https://mapleco-tai.com,https://www.mapleco-tai.com
       UPLOAD_BASE_PATH: /app/uploads/products
+      UPLOAD_RECEIPTS_PATH: /app/uploads/receipts
       SELF_REGISTRATION_ENABLED: ${SELF_REGISTRATION_ENABLED:-false}
       TZ: Africa/Kigali
     volumes:

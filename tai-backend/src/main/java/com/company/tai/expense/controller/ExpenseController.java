@@ -21,9 +21,10 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ExpenseController {
 
-    private static final String CAN_VIEW = "hasAnyAuthority('ACCOUNTING_VIEW','CASH_MANAGE')";
+    private static final String CAN_VIEW = "hasAnyAuthority('EXPENSE_VIEW','EXPENSE_RECORD')";
 
     private final ExpenseService expenseService;
+    private final com.company.tai.expense.service.ExpenseAttachmentService attachmentService;
 
     @GetMapping
     @PreAuthorize(CAN_VIEW)
@@ -34,10 +35,70 @@ public class ExpenseController {
             @RequestParam(required = false) SalePaymentMethod method,
             @RequestParam(required = false) ExpenseStatus status,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) Long recordedById,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(expenseService.search(from, to, categoryId, method, status, q,
+        return ApiResponse.ok(expenseService.search(from, to, categoryId, method, status, q, recordedById,
                 PageRequest.of(page, Math.min(size, 200))));
+    }
+
+    @GetMapping("/report")
+    @PreAuthorize(CAN_VIEW)
+    public ApiResponse<ExpenseReportDto> report(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) SalePaymentMethod method,
+            @RequestParam(required = false) Long recordedById) {
+        return ApiResponse.ok(expenseService.report(from, to, categoryId, method, recordedById));
+    }
+
+    @GetMapping("/suggestions")
+    @PreAuthorize(CAN_VIEW)
+    public ApiResponse<ExpenseSuggestionsDto> suggestions() {
+        return ApiResponse.ok(expenseService.suggestions());
+    }
+
+    @GetMapping("/recorders")
+    @PreAuthorize(CAN_VIEW)
+    public ApiResponse<List<ExpenseRecorderDto>> recorders() {
+        return ApiResponse.ok(expenseService.recorders());
+    }
+
+    // ---------- receipts ----------
+
+    @GetMapping("/{id}/attachments")
+    @PreAuthorize(CAN_VIEW)
+    public ApiResponse<List<ExpenseAttachmentDto>> attachments(@PathVariable Long id) {
+        return ApiResponse.ok(attachmentService.list(id));
+    }
+
+    @PostMapping(value = "/{id}/attachments", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
+    public ApiResponse<List<ExpenseAttachmentDto>> upload(@PathVariable Long id,
+                                                          @RequestParam("files") List<org.springframework.web.multipart.MultipartFile> files) {
+        List<ExpenseAttachmentDto> saved = attachmentService.upload(id, files);
+        return ApiResponse.ok(saved.size() == 1 ? "Receipt attached" : saved.size() + " receipts attached", saved);
+    }
+
+    @GetMapping("/{id}/attachments/{attachmentId}")
+    @PreAuthorize(CAN_VIEW)
+    public org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> download(
+            @PathVariable Long id, @PathVariable Long attachmentId) {
+        var file = attachmentService.load(id, attachmentId);
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(file.contentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.inline().filename(file.fileName(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(file.resource());
+    }
+
+    @DeleteMapping("/{id}/attachments/{attachmentId}")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
+    public ApiResponse<Void> deleteAttachment(@PathVariable Long id, @PathVariable Long attachmentId) {
+        attachmentService.delete(id, attachmentId);
+        return ApiResponse.ok("Receipt removed", null);
     }
 
     @GetMapping("/summary")
@@ -61,13 +122,13 @@ public class ExpenseController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
     public ApiResponse<ExpenseDto> create(@Valid @RequestBody CreateExpenseRequest request) {
         return ApiResponse.ok("Expense recorded", expenseService.create(request));
     }
 
     @PostMapping("/{id}/void")
-    @PreAuthorize("hasAuthority('CASH_MANAGE')")
+    @PreAuthorize("hasAuthority('EXPENSE_RECORD')")
     public ApiResponse<ExpenseDto> voidExpense(@PathVariable Long id, @Valid @RequestBody VoidExpenseRequest request) {
         return ApiResponse.ok("Expense voided", expenseService.voidExpense(id, request));
     }

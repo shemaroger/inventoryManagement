@@ -3,39 +3,26 @@ import autoTable from 'jspdf-autotable'
 import axiosClient from '../../api/axiosClient'
 import { NAVY, ORANGE, money, loadLetterhead, drawLetterhead } from '../reports/pdfLetterhead'
 import { isoDate } from '../../utils/dates'
-
-const QUOTE_VALID_DAYS = 14
-
-const paymentLabel = (sale) =>
-  sale.paymentType === 'CASH' ? 'Cash' : Number(sale.depositAmount) > 0 ? 'Partial' : 'Credit'
-
-// Sends the finished PDF to the printer via a hidden frame (no pop-up to be blocked).
-function printPdf(doc) {
-  const url = URL.createObjectURL(doc.output('blob'))
-  const frame = document.createElement('iframe')
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
-  frame.src = url
-  frame.onload = () => {
-    frame.contentWindow.focus()
-    frame.contentWindow.print()
-    setTimeout(() => {
-      frame.remove()
-      URL.revokeObjectURL(url)
-    }, 60_000)
-  }
-  document.body.appendChild(frame)
-}
+import { buildPosReceipt } from './posReceiptPdf'
+import { QUOTE_VALID_DAYS, paymentLabel, printPdf } from './saleDocs'
 
 // Builds the document from GET /sales/{id}/invoice (not from whatever the page has in memory) so
 // the printed amounts, paid-to-date and balance always match the server's records. Before
 // completion the same data prints as a QUOTATION (or PROFORMA INVOICE once confirmed).
 // `action`: 'download' saves the PDF, 'print' opens the print dialog.
-export async function downloadInvoicePdf(saleId, action = 'download') {
+// `format`: 'A4', or 'POS80' / 'POS58' for a till receipt printer roll of that width.
+export async function downloadInvoicePdf(saleId, action = 'download', format = 'A4') {
   const [invoiceRes, letterhead] = await Promise.all([
     axiosClient.get(`/sales/${saleId}/invoice`),
     loadLetterhead(),
   ])
   const invoice = invoiceRes.data.data
+  if (format === 'POS80' || format === 'POS58') {
+    const { doc, fileName } = buildPosReceipt(invoice, letterhead, format === 'POS58' ? 58 : 80)
+    if (action === 'print') printPdf(doc)
+    else doc.save(fileName)
+    return
+  }
   const { sale, customer } = invoice
   const isQuote = !invoice.invoiceNumber
   const title = isQuote ? (sale.status === 'CONFIRMED' ? 'PROFORMA INVOICE' : 'QUOTATION') : 'INVOICE'

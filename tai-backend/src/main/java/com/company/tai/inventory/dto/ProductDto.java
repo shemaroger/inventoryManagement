@@ -19,5 +19,6 @@ public record ProductDto(
         BigDecimal reorderLevel,
         BigDecimal totalStock,
         boolean active,
-        String imageUrl
+        String imageUrl,
+        BigDecimal minMarginPercent
 ) {}

@@ -12,7 +12,16 @@ import {
   PackagePlus,
   BookOpenCheck,
   UserPlus,
+  Wallet,
+  ReceiptText,
+  PackageSearch,
+  Banknote,
+  Target,
+  Scale,
 } from 'lucide-react'
+import { REPORT_MENU, reportPath } from '../../pages/reportCentre/reportMenu'
+
+const REPORT_ICONS = { 'Sales reports': ReceiptText, 'Stock & purchase reports': PackageSearch, 'Money reports': Banknote, Performance: Target }
 
 // The app's menu, shared by the sidebar, the header breadcrumbs and the ⌘K search.
 // Sections hold rows; a row is either a single link or a group whose children open beneath it.
@@ -68,7 +77,16 @@ export const NAV_SECTIONS = [
         items: [
           { to: '/forecast', label: 'Forecast', perm: 'PRODUCT_VIEW' },
           { to: '/reorders', label: 'Reorders', badgeKey: 'reorders', perm: 'PRODUCT_VIEW' },
-          { to: '/analytics', label: 'Analytics', perm: 'REPORT_VIEW' },
+        ],
+      },
+      // Its own entry, not under Accounting: shops record what they spend without accounting access.
+      {
+        group: 'Expenses',
+        icon: Wallet,
+        items: [
+          { to: '/expenses', label: 'Expenses', perm: ['EXPENSE_VIEW', 'EXPENSE_RECORD'], end: true },
+          { to: '/expenses/regular', label: 'Regular expenses', perm: ['EXPENSE_VIEW', 'EXPENSE_RECORD'] },
+          { to: '/expenses/report', label: 'Report', perm: ['EXPENSE_VIEW', 'EXPENSE_RECORD'] },
         ],
       },
       {
@@ -79,14 +97,25 @@ export const NAV_SECTIONS = [
           { to: '/accounts', label: 'Chart of Accounts', perm: 'ACCOUNTING_VIEW' },
           { to: '/opening-balances', label: 'Opening Balances', perm: 'ACCOUNTING_VIEW' },
           { to: '/journal-entries', label: 'Journal Entries', perm: 'ACCOUNTING_VIEW' },
-          { to: '/expenses', label: 'Expenses', perm: 'ACCOUNTING_VIEW' },
           { to: '/fixed-assets', label: 'Fixed Assets', perm: 'ACCOUNTING_VIEW' },
           { to: '/cash/reconciliation', label: 'Bank Reconciliation', perm: 'ACCOUNTING_VIEW' },
         ],
       },
+    ],
+  },
+  {
+    // Every report has one place: here. Expense report stays under Expenses.
+    section: 'Reports',
+    rows: [
+      { to: '/reports', label: 'All reports', icon: FileBarChart, perm: 'REPORT_VIEW', end: true },
+      ...REPORT_MENU.map((g) => ({
+        group: g.group,
+        icon: REPORT_ICONS[g.group],
+        items: g.items.map(([key, label]) => ({ to: reportPath(key), label, perm: g.perm })),
+      })),
       {
-        group: 'Reports',
-        icon: FileBarChart,
+        group: 'Financial statements',
+        icon: Scale,
         items: [
           { to: '/reports/business', label: 'Business Report', perm: 'FINANCIAL_REPORT_VIEW' },
           { to: '/reports/daily-records', label: 'Daily Records', perm: 'FINANCIAL_REPORT_VIEW' },
@@ -119,6 +148,7 @@ export const NAV_SECTIONS = [
 export const QUICK_ACTIONS = [
   { to: '/sales/new', label: 'New sale', hint: 'Quote or sell to a customer', icon: Receipt, perm: 'SALE_CREATE' },
   { to: '/purchase-orders/new', label: 'New purchase order', hint: 'Order stock from a supplier', icon: PackagePlus, perm: 'PURCHASE_MANAGE' },
+  { to: '/expenses?record=1', label: 'Record expense', hint: 'Rent, fuel, salaries, transport…', icon: Wallet, perm: 'EXPENSE_RECORD' },
   { to: '/journal-entries/new', label: 'New journal entry', hint: 'Post a manual entry', icon: BookOpenCheck, perm: 'JOURNAL_POST' },
   { to: '/users/new', label: 'New user', hint: 'Give someone access to Tai', icon: UserPlus, perm: 'USER_MANAGE' },
 ]

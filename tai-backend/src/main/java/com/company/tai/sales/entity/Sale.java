@@ -84,6 +84,18 @@ public class Sale {
     @JoinColumn(name = "created_by")
     private User createdBy;
 
+    // Set when someone with SALE_PRICE_APPROVE allowed prices below the minimum margin. Cleared
+    // whenever the sale is edited, so an approval always covers the prices it was given for.
+    @ManyToOne
+    @JoinColumn(name = "price_approved_by")
+    private User priceApprovedBy;
+
+    @Column(name = "price_approved_at")
+    private Instant priceApprovedAt;
+
+    @Column(name = "price_approval_note")
+    private String priceApprovalNote;
+
     @Column(name = "created_at")
     private Instant createdAt;
 

@@ -28,7 +28,7 @@ public class CategoryService {
             throw new BusinessRuleException("Category already exists: " + request.name());
         }
         Category parent = request.parentId() != null ? findOrThrow(request.parentId()) : null;
-        Category category = Category.builder().name(request.name()).parent(parent).build();
+        Category category = Category.builder().name(request.name()).parent(parent).minMarginPercent(request.minMarginPercent()).build();
         return toDto(categoryRepository.save(category));
     }
 
@@ -36,6 +36,7 @@ public class CategoryService {
     public CategoryDto update(Long id, CategoryRequest request) {
         Category category = findOrThrow(id);
         category.setName(request.name());
+        category.setMinMarginPercent(request.minMarginPercent());
         if (request.parentId() != null) {
             if (request.parentId().equals(id)) {
                 throw new BusinessRuleException("A category cannot be its own parent");
@@ -72,6 +73,6 @@ public class CategoryService {
     }
 
     private CategoryDto toDto(Category c) {
-        return new CategoryDto(c.getId(), c.getName(), c.getParent() != null ? c.getParent().getId() : null);
+        return new CategoryDto(c.getId(), c.getName(), c.getParent() != null ? c.getParent().getId() : null, c.getMinMarginPercent());
     }
 }

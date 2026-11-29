@@ -18,8 +18,8 @@ spring:
       add-mappings: false
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 5MB
+      max-file-size: 10MB
+      max-request-size: 20MB
 
   datasource:
     url: jdbc:postgresql://localhost:5432/tai_db
@@ -74,6 +74,8 @@ app:
     max-attempts: 5
   upload:
     base-path: ${UPLOAD_BASE_PATH:./uploads/products}
+    # Expense receipts (photos and PDFs).
+    receipts-path: ${UPLOAD_RECEIPTS_PATH:./uploads/receipts}
   anomaly:
     quantity-std-dev-threshold: ${ANOMALY_QUANTITY_STD_DEV_THRESHOLD:3.0}
   # Where links in notification emails point (the web app's address).

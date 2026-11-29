@@ -32,5 +32,8 @@ public record ExpenseDto(
         Instant voidedAt,
         String voidedByName,
         String createdByName,
-        Instant createdAt
+        Instant createdAt,
+        Long createdById,
+        // How many receipts (photos/PDFs) are attached.
+        long receiptCount
 ) {}

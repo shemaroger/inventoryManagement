@@ -82,6 +82,7 @@ public class ProductService {
                 .costPrice(request.costPrice())
                 .sellingPrice(request.sellingPrice())
                 .reorderLevel(request.reorderLevel() != null ? request.reorderLevel() : BigDecimal.ZERO)
+                .minMarginPercent(request.minMarginPercent())
                 .active(true)
                 .build();
 
@@ -103,6 +104,7 @@ public class ProductService {
         product.setCostPrice(request.costPrice());
         product.setSellingPrice(request.sellingPrice());
         product.setReorderLevel(request.reorderLevel() != null ? request.reorderLevel() : BigDecimal.ZERO);
+        product.setMinMarginPercent(request.minMarginPercent());
 
         return toDto(product);
     }
@@ -215,7 +217,8 @@ public class ProductService {
                 p.getUnit() != null ? p.getUnit().getName() : null,
                 p.getCostPrice(), p.getSellingPrice(), p.getReorderLevel(),
                 totalStock, p.isActive(),
-                p.getImagePath() != null ? "/api/products/" + p.getId() + "/image" : null
+                p.getImagePath() != null ? "/api/products/" + p.getId() + "/image" : null,
+                p.getMinMarginPercent()
         );
     }
 }
