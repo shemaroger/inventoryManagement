@@ -15,5 +15,8 @@ public record ReportTableDto(
         List<Map<String, Object>> rows,
         Map<String, Object> totals,
         ReportChart chart,
-        List<String> notes
+        List<String> notes,
+        List<ReportHighlight> highlights,
+        LocalDate previousFrom,
+        LocalDate previousTo
 ) {}

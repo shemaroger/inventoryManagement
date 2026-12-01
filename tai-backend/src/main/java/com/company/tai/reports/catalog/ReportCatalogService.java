@@ -140,6 +140,115 @@ public class ReportCatalogService {
         ReportDefinition def = Optional.ofNullable(ReportCatalog.BY_KEY.get(key))
                 .orElseThrow(() -> new ResourceNotFoundException("No report called " + key));
         ReportFilters f = normalise(def, given);
+        ReportTableDto now = runFor(def, f);
+        // The same report for the period of equal length just before, for the cards' comparison.
+        ReportTableDto before = null;
+        LocalDate prevFrom = null, prevTo = null;
+        if (f.from() != null) {
+            long days = ChronoUnit.DAYS.between(f.from(), f.to()) + 1;
+            prevTo = f.from().minusDays(1);
+            prevFrom = prevTo.minusDays(days - 1);
+            before = runFor(def, withPeriod(f, prevFrom, prevTo));
+        }
+        addDrillLinks(def, f, now.rows());
+        return new ReportTableDto(now.key(), now.title(), now.from(), now.to(), now.columns(), now.rows(), now.totals(), now.chart(),
+                now.notes(), highlights(key, now, before), prevFrom, prevTo);
+    }
+
+    private static ReportFilters withPeriod(ReportFilters f, LocalDate from, LocalDate to) {
+        return new ReportFilters(from, to, f.warehouseId(), f.branchId(), f.customerId(), f.sellerId(), f.productId(), f.categoryId(),
+                f.supplierId(), f.method(), f.accountId(), f.paymentType(), f.movementType(), f.groupBy(), f.source(), f.year(),
+                f.onlyLow(), f.status());
+    }
+
+    private static List<ReportHighlight> highlights(String key, ReportTableDto now, ReportTableDto before) {
+        List<ReportHighlight> out = new ArrayList<>();
+        for (ReportHighlights.Spec spec : ReportHighlights.BY_REPORT.getOrDefault(key, List.of())) {
+            if ("_count".equals(spec.key())) {
+                out.add(new ReportHighlight("_count", spec.countLabel(), "INT", BigDecimal.valueOf(now.rows().size()),
+                        before == null ? null : BigDecimal.valueOf(before.rows().size()), spec.goodWhenUp()));
+                continue;
+            }
+            ReportColumn col = now.columns().stream().filter(c -> c.key().equals(spec.key())).findFirst().orElse(null);
+            if (col == null) continue;
+            out.add(new ReportHighlight(col.key(), col.label(), col.type(), decimal(now.totals().get(col.key())),
+                    before == null ? null : decimal(before.totals().get(col.key())), spec.goodWhenUp()));
+        }
+        return out;
+    }
+
+    private static BigDecimal decimal(Object v) {
+        return v instanceof BigDecimal b ? b : v instanceof Number n ? new BigDecimal(n.toString()) : null;
+    }
+
+    // ---------- drill-down: from a summary line to the detail behind it ----------
+
+    // A link to another report with the filters it shares with this one, plus `set`.
+    private static String link(String target, ReportFilters f, boolean keepPeriod, Map<String, Object> set) {
+        ReportDefinition t = ReportCatalog.BY_KEY.get(target);
+        Map<String, Object> q = new LinkedHashMap<>();
+        if (keepPeriod && f.from() != null && t.filters().contains("period")) {
+            q.put("preset", "CUSTOM");
+            q.put("from", f.from());
+            q.put("to", f.to());
+        }
+        Object[][] shared = {{"warehouse", "warehouseId", f.warehouseId()}, {"branch", "branchId", f.branchId()},
+                {"seller", "sellerId", f.sellerId()}, {"customer", "customerId", f.customerId()},
+                {"category", "categoryId", f.categoryId()}, {"supplier", "supplierId", f.supplierId()}};
+        for (Object[] s : shared) if (s[2] != null && t.filters().contains((String) s[0])) q.put((String) s[1], s[2]);
+        q.putAll(set);
+        StringBuilder sb = new StringBuilder("/reports/r/").append(target);
+        String sep = "?";
+        for (Map.Entry<String, Object> e : q.entrySet()) {
+            if (e.getValue() == null) continue;
+            sb.append(sep).append(e.getKey()).append('=')
+                    .append(java.net.URLEncoder.encode(String.valueOf(e.getValue()), java.nio.charset.StandardCharsets.UTF_8));
+            sep = "&";
+        }
+        return sb.toString();
+    }
+
+    private static Map<String, Object> set(Object... kv) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]);
+        return m;
+    }
+
+    // Periods reaching further back than a report allows start at its limit instead.
+    private static Object since(Object date) {
+        LocalDate limit = LocalDate.now().minusYears(3).plusDays(2);
+        return date instanceof LocalDate d && d.isAfter(limit) ? d : limit;
+    }
+
+    private static void addDrillLinks(ReportDefinition def, ReportFilters f, List<Map<String, Object>> rows) {
+        LocalDate today = LocalDate.now();
+        for (Map<String, Object> r : rows) {
+            String to = switch (def.key()) {
+                case "sales-by-day" -> link("sales-history", f, false, set("preset", "CUSTOM", "from", r.get("date"), "to", r.get("date")));
+                case "items-sold" -> link("sales-history", f, true, set("productId", r.get("product_id")));
+                case "sales-by-category" -> r.get("category_id") == null ? null : link("items-sold", f, true, set("categoryId", r.get("category_id")));
+                case "sales-by-customer" -> link("sales-history", f, true, set("customerId", r.get("customer_id")));
+                case "sales-by-seller" -> r.get("seller_id") == null ? null : link("sales-history", f, true, set("sellerId", r.get("seller_id")));
+                case "sales-by-branch" -> link("sales-history", f, true, set("warehouseId", r.get("warehouse_id")));
+                case "sales-trend" -> link("sales-history", f, false, set("preset", "CUSTOM", "from", r.get("bucket_start"), "to", r.get("bucket_end")));
+                case "debtors" -> link("credit-sales", f, false, set("customerId", r.get("customer_id"), "status", "OPEN",
+                        "preset", "CUSTOM", "from", since(r.get("oldest")), "to", today));
+                case "creditors" -> link("purchases", f, false, set("supplierId", r.get("supplier_id"), "paymentType", "CREDIT",
+                        "preset", "CUSTOM", "from", since(r.get("oldest")), "to", today));
+                case "purchases-by-supplier" -> link("purchases", f, true, set("supplierId", r.get("supplier_id")));
+                case "purchases-by-product" -> link("goods-received", f, true, set("productId", r.get("product_id")));
+                case "stock-on-hand" -> link("stock-movements", f, false, set("productId", r.get("product_id"), "warehouseId", r.get("warehouse_id")));
+                case "stock-summary" -> link("stock-movements", f, true, set("productId", r.get("product_id")));
+                case "dead-stock", "turnover" -> link("stock-summary", f, true, set("productId", r.get("product_id")));
+                case "purchase-trend" -> link("goods-received", f, false, set("preset", "CUSTOM", "from", r.get("bucket_start"), "to", r.get("bucket_end")));
+                default -> null;
+            };
+            if (to != null) r.put("_link", to);
+        }
+    }
+
+    private ReportTableDto runFor(ReportDefinition def, ReportFilters f) {
+        String key = def.key();
         Builder b = new Builder(def, f);
         switch (key) {
             case "sales-history" -> salesHistory(b);
@@ -262,7 +371,7 @@ public class ReportCatalogService {
                     && base.signum() != 0) {
                 totals.put(marginKey, pr.multiply(BigDecimal.valueOf(100)).divide(base, 1, RoundingMode.HALF_UP));
             }
-            return new ReportTableDto(def.key(), def.title(), f.from(), f.to(), columns, rows, totals, chart, notes);
+            return new ReportTableDto(def.key(), def.title(), f.from(), f.to(), columns, rows, totals, chart, notes, List.of(), null, null);
         }
     }
 
@@ -319,7 +428,7 @@ public class ReportCatalogService {
         String where = saleFilters(b.f, b.p, "s.sale_date", true)
                 + (b.f.categoryId() != null ? " AND p.category_id = :categoryId" : "");
         b.query("""
-                SELECT RANK() OVER (ORDER BY SUM(%1$s) DESC) AS rank, p.name AS product, p.sku, cat.name AS category, un.name AS unit,
+                SELECT RANK() OVER (ORDER BY SUM(%1$s) DESC) AS rank, p.id AS product_id, p.name AS product, p.sku, cat.name AS category, un.name AS unit,
                        SUM(sl.quantity) AS qty, ROUND(SUM(%1$s), 2) AS sales, ROUND(SUM(%2$s), 2) AS cost,
                        ROUND(SUM(%1$s) - SUM(%2$s), 2) AS profit,
                        CASE WHEN SUM(%1$s) > 0 THEN ROUND((SUM(%1$s) - SUM(%2$s)) * 100 / SUM(%1$s), 1) END AS margin,
@@ -340,7 +449,7 @@ public class ReportCatalogService {
     private void salesByCategory(Builder b) {
         String where = saleFilters(b.f, b.p, "s.sale_date", true);
         b.query("""
-                SELECT COALESCE(cat.name, 'Uncategorised') AS category, COUNT(DISTINCT p.id) AS products, COUNT(DISTINCT s.id) AS sales_count,
+                SELECT COALESCE(cat.name, 'Uncategorised') AS category, MIN(cat.id) AS category_id, COUNT(DISTINCT p.id) AS products, COUNT(DISTINCT s.id) AS sales_count,
                        ROUND(SUM(%1$s), 2) AS sales, ROUND(SUM(%2$s), 2) AS cost, ROUND(SUM(%1$s) - SUM(%2$s), 2) AS profit,
                        CASE WHEN SUM(%1$s) > 0 THEN ROUND((SUM(%1$s) - SUM(%2$s)) * 100 / SUM(%1$s), 1) END AS margin,
                        ROUND(SUM(%1$s) * 100 / NULLIF(SUM(SUM(%1$s)) OVER (), 0), 1) AS share
@@ -360,8 +469,7 @@ public class ReportCatalogService {
         String cte = saleTotalsCte("'COMPLETED'", saleFilters(b.f, b.p, "s.sale_date", true));
         b.query("WITH " + cte + """
                  SELECT cu.name AS customer, cu.phone, COUNT(t.id) AS sales, SUM(t.total) AS total, SUM(t.profit) AS profit, SUM(t.net) AS net,
-                        %s AS margin, MAX(t.sale_date) AS last_sale, cu.current_balance AS owes_now,
-                        '/customers/' || cu.id || '/statement' AS _link
+                        %s AS margin, MAX(t.sale_date) AS last_sale, cu.current_balance AS owes_now, cu.id AS customer_id
                  FROM t JOIN customers cu ON cu.id = t.customer_id
                  GROUP BY cu.id ORDER BY total DESC""".formatted(MARGIN),
                 text("customer", "Customer"), text("phone", "Phone"), count("sales", "Sales"), money("total", "Bought (incl. VAT)"),
@@ -374,7 +482,7 @@ public class ReportCatalogService {
     private void salesBySeller(Builder b) {
         String cte = saleTotalsCte("'COMPLETED'", saleFilters(b.f, b.p, "s.sale_date", true));
         b.query("WITH " + cte + """
-                 SELECT COALESCE(u.full_name, 'Unknown') AS seller, COUNT(t.id) AS sales, SUM(t.total) AS total,
+                 SELECT COALESCE(u.full_name, 'Unknown') AS seller, t.created_by AS seller_id, COUNT(t.id) AS sales, SUM(t.total) AS total,
                         ROUND(SUM(t.total) / NULLIF(COUNT(t.id), 0), 2) AS average, SUM(t.net) AS net, SUM(t.profit) AS profit,
                         %s AS margin, COUNT(t.price_approved_at) AS below_margin,
                         COALESCE((SELECT SUM(sr.total_amount) FROM sales_returns sr WHERE sr.sale_id IN
@@ -391,7 +499,7 @@ public class ReportCatalogService {
     private void salesByBranch(Builder b) {
         String cte = saleTotalsCte("'COMPLETED'", saleFilters(b.f, b.p, "s.sale_date", true));
         b.query("WITH " + cte + """
-                 SELECT COALESCE(br.name, '—') AS branch, w.name AS warehouse, COUNT(t.id) AS sales, SUM(t.total) AS total,
+                 SELECT COALESCE(br.name, '—') AS branch, w.name AS warehouse, w.id AS warehouse_id, COUNT(t.id) AS sales, SUM(t.total) AS total,
                         SUM(t.net) AS net, SUM(t.profit) AS profit, %s AS margin,
                         ROUND(SUM(t.total) * 100 / NULLIF(SUM(SUM(t.total)) OVER (), 0), 1) AS share
                  FROM t JOIN warehouses w ON w.id = t.warehouse_id LEFT JOIN branches br ON br.id = w.branch_id
@@ -498,7 +606,8 @@ public class ReportCatalogService {
                 .add(!Boolean.TRUE.equals(b.f.onlyLow()), "(si.quantity <> 0 OR si.quantity <= p.reorder_level AND p.reorder_level > 0)")
                 .sql();
         b.query("""
-                SELECT p.name AS product, p.sku, cat.name AS category, w.name AS warehouse, si.quantity AS qty, un.name AS unit,
+                SELECT p.name AS product, p.id AS product_id, w.id AS warehouse_id, p.sku, cat.name AS category, w.name AS warehouse,
+                       si.quantity AS qty, un.name AS unit,
                        p.reorder_level AS reorder_level, p.cost_price AS unit_cost, ROUND(si.quantity * p.cost_price, 2) AS value,
                        ROUND(si.quantity * p.selling_price, 2) AS sell_value,
                        CASE WHEN si.quantity <= 0 THEN 'Out of stock' WHEN si.quantity <= p.reorder_level THEN 'Low' ELSE 'OK' END AS status
@@ -551,7 +660,7 @@ public class ReportCatalogService {
 
     private void stockSummary(Builder b) {
         b.query(stockSummarySql(b) + """
-                 SELECT product, sku, category, unit, opening, received, sold, returned_in, returned_out, damaged, transfers, counted, closing,
+                 SELECT id AS product_id, product, sku, category, unit, opening, received, sold, returned_in, returned_out, damaged, transfers, counted, closing,
                         ROUND(closing * cost_price, 2) AS closing_value
                  FROM summary
                  WHERE opening <> 0 OR closing <> 0 OR received <> 0 OR sold <> 0 OR damaged <> 0 OR transfers <> 0 OR counted <> 0
@@ -606,7 +715,7 @@ public class ReportCatalogService {
                   FROM sales s JOIN sale_lines sl ON sl.sale_id = s.id
                   WHERE s.status = 'COMPLETED' AND s.sale_date <= :to%s GROUP BY sl.product_id
                 )
-                SELECT stock.name AS product, stock.sku, stock.category, stock.qty, ROUND(stock.qty * stock.cost_price, 2) AS value,
+                SELECT stock.id AS product_id, stock.name AS product, stock.sku, stock.category, stock.qty, ROUND(stock.qty * stock.cost_price, 2) AS value,
                        sold.last_sold, CAST(:to AS DATE) - sold.last_sold AS days_since, COALESCE(sold.sold_in_period, 0) AS sold_in_period,
                        CASE WHEN sold.last_sold IS NULL THEN 'Never sold' WHEN COALESCE(sold.sold_in_period, 0) = 0 THEN 'Not sold in period'
                             WHEN CAST(:to AS DATE) - sold.last_sold > 60 THEN 'Slow' ELSE 'Selling' END AS status
@@ -622,7 +731,7 @@ public class ReportCatalogService {
         long days = ChronoUnit.DAYS.between(b.f.from(), b.f.to()) + 1;
         b.p.addValue("days", days);
         b.query(stockSummarySql(b) + """
-                 SELECT product, sku, category, sold, opening, closing, ROUND((opening + closing) / 2, 2) AS average_stock,
+                 SELECT id AS product_id, product, sku, category, sold, opening, closing, ROUND((opening + closing) / 2, 2) AS average_stock,
                         CASE WHEN (opening + closing) > 0 AND sold > 0 THEN ROUND(sold / ((opening + closing) / 2), 2) END AS turnover,
                         CASE WHEN sold > 0 THEN ROUND(closing / (sold / :days), 0) END AS days_of_stock
                  FROM summary WHERE sold > 0 OR closing > 0
@@ -693,7 +802,7 @@ public class ReportCatalogService {
         b.query("WITH " + goodsReceivedCte(grFilters(b, true)) + ", " + CREDITOR_CTE + """
                  , per AS (SELECT supplier_id, COUNT(DISTINCT po_id) AS orders, SUM(value) AS value, MAX(d) AS last_delivery
                            FROM gr GROUP BY supplier_id)
-                 SELECT su.name AS supplier, su.phone, per.orders, ROUND(per.value, 2) + ROUND(per.value * 0.18, 2) AS received,
+                 SELECT su.name AS supplier, su.id AS supplier_id, su.phone, per.orders, ROUND(per.value, 2) + ROUND(per.value * 0.18, 2) AS received,
                         COALESCE((SELECT SUM(amount) FROM supplier_payments sp WHERE sp.supplier_id = su.id
                                   AND sp.payment_date BETWEEN :from AND :to), 0) AS paid,
                         COALESCE((SELECT SUM(pr.total_amount) FROM purchase_returns pr JOIN purchase_orders o ON o.id = pr.purchase_order_id
@@ -709,7 +818,7 @@ public class ReportCatalogService {
 
     private void purchasesByProduct(Builder b) {
         b.query("WITH " + goodsReceivedCte(grFilters(b, true)) + """
-                 SELECT p.name AS product, p.sku, cat.name AS category, SUM(gr.qty) AS qty, un.name AS unit, ROUND(SUM(gr.value), 2) AS value,
+                 SELECT p.name AS product, p.id AS product_id, p.sku, cat.name AS category, SUM(gr.qty) AS qty, un.name AS unit, ROUND(SUM(gr.value), 2) AS value,
                         ROUND(SUM(gr.value) / NULLIF(SUM(gr.qty), 0), 2) AS average_cost,
                         (ARRAY_AGG(gr.unit_cost ORDER BY gr.created_at DESC))[1] AS last_cost, COUNT(DISTINCT gr.supplier_id) AS suppliers
                  FROM gr JOIN products p ON p.id = gr.product_id LEFT JOIN categories cat ON cat.id = p.category_id
@@ -872,7 +981,7 @@ public class ReportCatalogService {
                         SUM(balance) FILTER (WHERE age <= 30) AS d0_30, SUM(balance) FILTER (WHERE age BETWEEN 31 AND 60) AS d31_60,
                         SUM(balance) FILTER (WHERE age BETWEEN 61 AND 90) AS d61_90, SUM(balance) FILTER (WHERE age > 90) AS d90,
                         SUM(balance) AS owed, MIN(COALESCE(open.invoice_date, open.sale_date)) AS oldest, cu.credit_limit,
-                        '/customers/' || cu.id || '/statement' AS _link
+                        cu.id AS customer_id
                  FROM open JOIN customers cu ON cu.id = open.customer_id
                  GROUP BY cu.id ORDER BY owed DESC""",
                 text("customer", "Customer"), text("phone", "Phone"), count("invoices", "Unpaid invoices"),
@@ -888,7 +997,7 @@ public class ReportCatalogService {
                  SELECT su.name AS supplier, su.phone, COUNT(*) AS orders,
                         SUM(owed) FILTER (WHERE age <= 30) AS d0_30, SUM(owed) FILTER (WHERE age BETWEEN 31 AND 60) AS d31_60,
                         SUM(owed) FILTER (WHERE age BETWEEN 61 AND 90) AS d61_90, SUM(owed) FILTER (WHERE age > 90) AS d90,
-                        SUM(owed) AS owed, MIN(open.order_date) AS oldest
+                        SUM(owed) AS owed, MIN(open.order_date) AS oldest, su.id AS supplier_id
                  FROM open JOIN suppliers su ON su.id = open.supplier_id
                  GROUP BY su.id ORDER BY owed DESC""".formatted(supplier),
                 text("supplier", "Supplier"), text("phone", "Phone"), count("orders", "Unpaid orders"),
@@ -944,7 +1053,8 @@ public class ReportCatalogService {
         String cte = saleTotalsCte("'COMPLETED'", saleFilters(b.f, b.p, "s.sale_date", true));
         b.query("WITH " + cte + """
                  , buckets AS (SELECT generate_series(DATE_TRUNC('%1$s', CAST(:from AS DATE)), CAST(:to AS DATE), INTERVAL '1 %1$s')::date AS start)
-                 SELECT %2$s AS period, COUNT(t.id) AS sales, COALESCE(SUM(t.total), 0) AS total, COALESCE(SUM(t.net), 0) AS net,
+                 SELECT %2$s AS period, GREATEST(buckets.start, CAST(:from AS DATE)) AS bucket_start,
+                        LEAST((buckets.start + INTERVAL '1 %1$s' - INTERVAL '1 day')::date, CAST(:to AS DATE)) AS bucket_end, COUNT(t.id) AS sales, COALESCE(SUM(t.total), 0) AS total, COALESCE(SUM(t.net), 0) AS net,
                         COALESCE(SUM(t.profit), 0) AS profit, %3$s AS margin
                  FROM buckets LEFT JOIN t ON DATE_TRUNC('%1$s', t.sale_date)::date = buckets.start
                  GROUP BY buckets.start ORDER BY buckets.start""".formatted(g, bucketLabel(g, "buckets.start"), MARGIN),
@@ -958,7 +1068,9 @@ public class ReportCatalogService {
         String g = b.f.groupBy();
         b.query("WITH " + goodsReceivedCte(grFilters(b, true)) + """
                  , buckets AS (SELECT generate_series(DATE_TRUNC('%1$s', CAST(:from AS DATE)), CAST(:to AS DATE), INTERVAL '1 %1$s')::date AS start)
-                 SELECT %2$s AS period, COUNT(DISTINCT gr.po_id) AS deliveries, COALESCE(ROUND(SUM(gr.value), 2), 0) AS value,
+                 SELECT %2$s AS period, GREATEST(buckets.start, CAST(:from AS DATE)) AS bucket_start,
+                        LEAST((buckets.start + INTERVAL '1 %1$s' - INTERVAL '1 day')::date, CAST(:to AS DATE)) AS bucket_end,
+                        COUNT(DISTINCT gr.po_id) AS deliveries, COALESCE(ROUND(SUM(gr.value), 2), 0) AS value,
                         COALESCE(ROUND(SUM(gr.value), 2) + ROUND(SUM(gr.value) * 0.18, 2), 0) AS total
                  FROM buckets LEFT JOIN gr ON DATE_TRUNC('%1$s', gr.d)::date = buckets.start
                  GROUP BY buckets.start ORDER BY buckets.start""".formatted(g, bucketLabel(g, "buckets.start")),

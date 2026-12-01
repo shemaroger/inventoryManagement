@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, FileDown, FileSpreadsheet, Info, Printer, Target, RotateCcw } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, FileDown, FileSpreadsheet, Info, Printer, Target, RotateCcw } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
@@ -15,6 +15,7 @@ import TargetsModal from './TargetsModal'
 import { PERIOD_PRESETS, formatCell, isNumeric, presetRange } from './reportFormat'
 import { exportReportExcel, exportReportPdf } from './reportExport'
 import { useReportCatalog, useReportOptions } from './useReportCatalog'
+import { loadReportView, saveReportView } from './savedReportView'
 
 const METHODS = [
   ['CASH', 'Cash'],
@@ -68,7 +69,7 @@ const FILTER_PARAMS = [
 export default function ReportPage() {
   const { key } = useParams()
   const navigate = useNavigate()
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const { showToast } = useToast()
   const [search, setSearch] = useSearchParams()
   const { catalog, error: catalogError } = useReportCatalog()
@@ -78,11 +79,37 @@ export default function ReportPage() {
   const [report, setReport] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
-  const [sort, setSort] = useState(null) // { key, dir }
   const [shown, setShown] = useState(ROWS_AT_ONCE)
   const [exporting, setExporting] = useState(null)
   const [targetsOpen, setTargetsOpen] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+
+  // Sorting lives in the address with the filters, so the whole view is saved together.
+  const sortKey = search.get('sort')
+  const sortDir = search.get('dir') === 'asc' ? 'asc' : 'desc'
+  const sort = useMemo(() => (sortKey ? { key: sortKey, dir: sortDir } : null), [sortKey, sortDir])
+  function setSort(next) {
+    const params = new URLSearchParams(search)
+    params.set('sort', next.key)
+    params.set('dir', next.dir)
+    setSearch(params, { replace: true })
+  }
+
+  // Every change is saved for this report; opening it again without filters in the link
+  // brings back the last view.
+  const restoredFor = useRef(null)
+  const query = search.toString()
+  useEffect(() => {
+    if (restoredFor.current !== key) {
+      restoredFor.current = key
+      const saved = loadReportView(user?.userId, key)
+      if (!query && saved) {
+        setSearch(new URLSearchParams(saved), { replace: true })
+        return
+      }
+    }
+    saveReportView(user?.userId, key, query)
+  }, [key, query, user?.userId, setSearch])
 
   const has = (filter) => def?.filters.includes(filter)
   const preset = search.get('preset') || (def?.period && def.period !== 'NONE' ? def.period : 'THIS_MONTH')
@@ -127,7 +154,6 @@ export default function ReportPage() {
       .then((res) => {
         if (cancelled) return
         setReport(res.data.data)
-        setSort(null)
         setShown(ROWS_AT_ONCE)
       })
       .catch((err) => !cancelled && setError(err.response?.data?.message || 'Could not run the report'))
@@ -143,6 +169,7 @@ export default function ReportPage() {
     if (!report) return []
     if (!sort) return report.rows
     const col = report.columns.find((c) => c.key === sort.key)
+    if (!col) return report.rows
     const numeric = col && isNumeric(col.type)
     return [...report.rows].sort((a, b) => {
       const x = a[sort.key]
@@ -201,7 +228,7 @@ export default function ReportPage() {
     )
   }
 
-  const filtersActive = FILTER_PARAMS.some((p) => search.get(p)) || search.get('preset')
+  const filtersActive = FILTER_PARAMS.some((p) => search.get(p)) || search.get('preset') || search.get('sort')
   const select = 'w-full'
   const yearNow = new Date().getFullYear()
 
@@ -434,11 +461,18 @@ export default function ReportPage() {
             </label>
           )}
           {filtersActive && (
-            <div className="flex items-end">
+            <div className="flex items-end gap-3 pb-2 text-sm">
+              <span className="inline-flex items-center gap-1 text-green-700" title="This report will open like this next time">
+                <Check size={14} /> Saved
+              </span>
               <button
                 type="button"
-                onClick={() => setSearch(new URLSearchParams(), { replace: true })}
-                className="inline-flex items-center gap-1 pb-2 text-sm font-medium text-navy-500 hover:text-orange-600"
+                onClick={() => {
+                  saveReportView(user?.userId, key, '')
+                  setSearch(new URLSearchParams(), { replace: true })
+                }}
+                className="inline-flex items-center gap-1 font-medium text-navy-500 hover:text-orange-600"
+                title="Back to the report's default period and no filters"
               >
                 <RotateCcw size={14} /> Reset
               </button>
