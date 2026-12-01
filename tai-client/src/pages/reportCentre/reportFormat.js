@@ -64,3 +64,20 @@ export function presetRange(preset) {
       return { from: day(y, m, 1), to: day(y, m, d) }
   }
 }
+
+// How a figure moved since the period before: "▲ 12.4%". Percentages compare as points.
+export function change(h) {
+  if (h.previous === null || h.previous === undefined || h.value === null || h.value === undefined) return null
+  const now = Number(h.value)
+  const before = Number(h.previous)
+  const diff = now - before
+  if (diff === 0) return { diff: 0, text: 'no change' }
+  if (h.type === 'PERCENT') return { diff, text: `${Math.abs(diff).toFixed(1)} pts` }
+  if (before === 0) return { diff, text: 'new' }
+  // A loss turning into a profit (or the reverse) isn't a percentage change.
+  if (before < 0 !== now < 0) return { diff, text: now >= 0 ? 'back above zero' : 'now below zero' }
+  const ratio = Math.abs(now / before)
+  if (ratio >= 10) return { diff, text: `×${ratio.toLocaleString(undefined, { maximumFractionDigits: 0 })}` }
+  if (ratio <= 0.1) return { diff, text: `÷${(1 / ratio).toLocaleString(undefined, { maximumFractionDigits: 0 })}` }
+  return { diff, text: `${Math.abs((diff / Math.abs(before)) * 100).toFixed(1)}%` }
+}

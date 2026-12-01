@@ -2,7 +2,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import ExcelJS from 'exceljs'
 import { NAVY, downloadBlob, loadLetterhead, drawLetterhead } from '../reports/pdfLetterhead'
-import { formatCell, isNumeric } from './reportFormat'
+import { change, formatCell, isNumeric } from './reportFormat'
 
 const fileName = (report) => `${report.title.replace(/[^A-Za-z0-9]+/g, '-')}${report.from ? `_${report.from}_to_${report.to}` : ''}`
 
@@ -25,6 +25,27 @@ export async function exportReportPdf(report, filterText, action = 'download') {
   if (filterText) {
     y += 4.5
     doc.text(`Showing: ${filterText}`, 14, y)
+  }
+  // Key figures first, with the period they're compared with.
+  if (report.highlights?.length) {
+    autoTable(doc, {
+      startY: y + 5,
+      head: [['Key figures', 'This period', ...(report.previousFrom ? [`${report.previousFrom} to ${report.previousTo}`, 'Change'] : [])]],
+      body: report.highlights.map((h) => {
+        const c = change(h)
+        return [
+          h.label,
+          formatCell(h.value, h.type),
+          ...(report.previousFrom ? [formatCell(h.previous, h.type), c ? `${c.diff > 0 ? '+' : c.diff < 0 ? '−' : ''}${c.text}` : ''] : []),
+        ]
+      }),
+      theme: 'grid',
+      headStyles: { fillColor: [236, 241, 247], textColor: NAVY, fontSize: 8 },
+      styles: { fontSize: 8, cellPadding: 1.4 },
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+      tableWidth: 150,
+    })
+    y = doc.lastAutoTable.finalY - 1
   }
   const cols = report.columns
   const totalsRow = cols.some((c) => report.totals[c.key] !== undefined)
@@ -76,6 +97,25 @@ export async function exportReportExcel(report, filterText) {
   ws.addRow([report.title + (report.from ? ` — ${report.from} to ${report.to}` : '')])
   if (filterText) ws.addRow([`Showing: ${filterText}`])
   ws.addRow([])
+  if (report.highlights?.length) {
+    const head = ws.addRow([
+      'Key figures',
+      'This period',
+      ...(report.previousFrom ? [`${report.previousFrom} to ${report.previousTo}`, 'Change'] : []),
+    ])
+    head.font = { bold: true }
+    report.highlights.forEach((h) => {
+      const c = change(h)
+      ws.addRow([
+        h.label,
+        h.value === null ? null : Number(h.value),
+        ...(report.previousFrom
+          ? [h.previous === null ? null : Number(h.previous), c ? `${c.diff > 0 ? '+' : c.diff < 0 ? '−' : ''}${c.text}` : '']
+          : []),
+      ])
+    })
+    ws.addRow([])
+  }
   const cols = report.columns
   const head = ws.addRow(cols.map((c) => c.label))
   head.font = { bold: true, color: { argb: 'FFFFFFFF' } }

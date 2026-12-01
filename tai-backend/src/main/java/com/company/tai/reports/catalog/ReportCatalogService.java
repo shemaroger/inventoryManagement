@@ -145,14 +145,36 @@ public class ReportCatalogService {
         ReportTableDto before = null;
         LocalDate prevFrom = null, prevTo = null;
         if (f.from() != null) {
-            long days = ChronoUnit.DAYS.between(f.from(), f.to()) + 1;
-            prevTo = f.from().minusDays(1);
-            prevFrom = prevTo.minusDays(days - 1);
+            LocalDate[] prev = previousPeriod(f.from(), f.to());
+            prevFrom = prev[0];
+            prevTo = prev[1];
             before = runFor(def, withPeriod(f, prevFrom, prevTo));
         }
         addDrillLinks(def, f, now.rows());
         return new ReportTableDto(now.key(), now.title(), now.from(), now.to(), now.columns(), now.rows(), now.totals(), now.chart(),
                 now.notes(), highlights(key, now, before), prevFrom, prevTo);
+    }
+
+    // What a period is compared with, the way people compare: whole months with the months before,
+    // this month so far with the same days last month, this year so far with the same dates last
+    // year, anything else with the same number of days just before.
+    static LocalDate[] previousPeriod(LocalDate from, LocalDate to) {
+        boolean startsMonth = from.getDayOfMonth() == 1;
+        boolean endsMonth = to.getDayOfMonth() == to.lengthOfMonth();
+        if (startsMonth && from.getDayOfYear() == 1 && to.getYear() == from.getYear() && !(endsMonth && to.getMonthValue() == 12)) {
+            return new LocalDate[]{from.minusYears(1), to.minusYears(1)};
+        }
+        if (startsMonth && endsMonth) {
+            long months = ChronoUnit.MONTHS.between(java.time.YearMonth.from(from), java.time.YearMonth.from(to)) + 1;
+            LocalDate prevFrom = from.minusMonths(months);
+            return new LocalDate[]{prevFrom, prevFrom.plusMonths(months).minusDays(1)};
+        }
+        if (startsMonth && java.time.YearMonth.from(from).equals(java.time.YearMonth.from(to))) {
+            LocalDate prevFrom = from.minusMonths(1);
+            return new LocalDate[]{prevFrom, prevFrom.withDayOfMonth(Math.min(to.getDayOfMonth(), prevFrom.lengthOfMonth()))};
+        }
+        long days = ChronoUnit.DAYS.between(from, to) + 1;
+        return new LocalDate[]{from.minusDays(days), from.minusDays(1)};
     }
 
     private static ReportFilters withPeriod(ReportFilters f, LocalDate from, LocalDate to) {
@@ -171,8 +193,10 @@ public class ReportCatalogService {
             }
             ReportColumn col = now.columns().stream().filter(c -> c.key().equals(spec.key())).findFirst().orElse(null);
             if (col == null) continue;
+            // Balances as of today are the same whatever the period: nothing to compare.
+            boolean asOfToday = Set.of("owes_now", "owed_now").contains(col.key());
             out.add(new ReportHighlight(col.key(), col.label(), col.type(), decimal(now.totals().get(col.key())),
-                    before == null ? null : decimal(before.totals().get(col.key())), spec.goodWhenUp()));
+                    before == null || asOfToday ? null : decimal(before.totals().get(col.key())), spec.goodWhenUp()));
         }
         return out;
     }
@@ -223,6 +247,9 @@ public class ReportCatalogService {
     private static void addDrillLinks(ReportDefinition def, ReportFilters f, List<Map<String, Object>> rows) {
         LocalDate today = LocalDate.now();
         for (Map<String, Object> r : rows) {
+            // A day or period with nothing in it has nothing to open.
+            if (isZero(r.get("sales")) && Set.of("sales-by-day", "sales-trend").contains(def.key())) continue;
+            if (isZero(r.get("deliveries")) && "purchase-trend".equals(def.key())) continue;
             String to = switch (def.key()) {
                 case "sales-by-day" -> link("sales-history", f, false, set("preset", "CUSTOM", "from", r.get("date"), "to", r.get("date")));
                 case "items-sold" -> link("sales-history", f, true, set("productId", r.get("product_id")));
@@ -245,6 +272,10 @@ public class ReportCatalogService {
             };
             if (to != null) r.put("_link", to);
         }
+    }
+
+    private static boolean isZero(Object v) {
+        return v instanceof Number n && n.doubleValue() == 0;
     }
 
     private ReportTableDto runFor(ReportDefinition def, ReportFilters f) {

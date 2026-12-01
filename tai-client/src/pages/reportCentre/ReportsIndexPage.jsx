@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BarChart3, Boxes, ChevronRight, FileBarChart, Landmark, ShoppingCart, Wallet } from 'lucide-react'
+import { BarChart3, Boxes, ChevronRight, History, FileBarChart, Landmark, ShoppingCart, Wallet } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import TableSearchInput from '../../components/ui/TableSearchInput'
 import Skeleton from '../../components/ui/Skeleton'
 import { ErrorState } from '../../components/ui/ListStates'
 import { reportPath } from './reportMenu'
 import { useReportCatalog } from './useReportCatalog'
+import { recentReports } from './recentReports'
 
 const GROUP_ICON = { 'Sales reports': ShoppingCart, 'Stock & purchase reports': Boxes, 'Money reports': Wallet, Performance: BarChart3 }
 
@@ -38,12 +39,15 @@ const STATEMENTS = [
 
 // Every report in one place, by group, with a search box.
 export default function ReportsIndexPage() {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const { catalog, error } = useReportCatalog()
   const [q, setQ] = useState('')
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = (r) => words.every((w) => `${r.title} ${r.description} ${r.group ?? ''}`.toLowerCase().includes(w))
 
+  const recent = recentReports(user?.userId)
+    .map((k) => catalog?.find((d) => d.key === k))
+    .filter(Boolean)
   const groups = []
   for (const r of (catalog ?? []).filter(hit)) {
     let g = groups.find((x) => x.name === r.group)
@@ -64,6 +68,22 @@ export default function ReportsIndexPage() {
         </div>
         <TableSearchInput value={q} onChange={setQ} placeholder="Find a report…" className="w-full sm:w-72" />
       </div>
+      {catalog && !q && recent.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-navy-500">
+            <History size={15} /> Recently opened:
+          </span>
+          {recent.map((r) => (
+            <Link
+              key={r.key}
+              to={reportPath(r.key)}
+              className="rounded-full border border-navy-200 bg-white px-3 py-1 text-sm text-navy-700 shadow-sm hover:border-orange-300 hover:text-orange-700"
+            >
+              {r.title}
+            </Link>
+          ))}
+        </div>
+      )}
       {error && <ErrorState message={error} />}
       {!catalog && !error && <Skeleton className="h-64 w-full rounded-lg" />}
       {catalog && groups.length === 0 && <p className="text-sm text-navy-500">No report matches “{q}”.</p>}

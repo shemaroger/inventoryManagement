@@ -110,11 +110,18 @@ class ReportCatalogIntegrationTest {
         assertEquals(0, sum.compareTo(r.at("/totals/total").decimalValue()));
         // Cards with the previous period of the same length; summary lines lead to their detail.
         JsonNode day = call(admin, get("/api/reports/catalog/sales-by-day?from=2026-03-01&to=2026-03-31"), null).path("data");
-        assertEquals("2026-02-01", day.path("previousFrom").asText());
+        assertEquals("2026-02-01", day.path("previousFrom").asText(), "March is compared with February");
         assertEquals("2026-02-28", day.path("previousTo").asText());
         assertEquals("total", day.at("/highlights/1/key").asText());
         assertTrue(day.at("/highlights/1/previous").isNumber());
-        assertEquals("/reports/r/sales-history?preset=CUSTOM&from=2026-03-01&to=2026-03-01", day.at("/rows/0/_link").asText());
+        for (JsonNode row : day.path("rows")) {
+            String date = row.path("date").asText();
+            if (row.path("sales").asInt() > 0) {
+                assertEquals("/reports/r/sales-history?preset=CUSTOM&from=" + date + "&to=" + date, row.path("_link").asText());
+            } else {
+                assertTrue(row.path("_link").isMissingNode(), "an empty day leads nowhere: " + date);
+            }
+        }
         JsonNode debtors = call(admin, get("/api/reports/catalog/debtors"), null).path("data");
         assertTrue(debtors.at("/highlights/0/previous").isNull(), "a picture of now has nothing to compare with");
         for (JsonNode row : debtors.path("rows")) assertTrue(row.path("_link").asText().startsWith("/reports/r/credit-sales?"), row.toString());

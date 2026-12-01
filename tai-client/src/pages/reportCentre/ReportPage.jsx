@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Check, FileDown, FileSpreadsheet, Info, Printer, Target, RotateCcw } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowDown, ArrowLeft, ArrowUp, Check, FileDown, Search, FileSpreadsheet, Info, Printer, Target, RotateCcw } from 'lucide-react'
 import axiosClient from '../../api/axiosClient'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../components/ui/ToastProvider'
@@ -16,6 +16,9 @@ import { PERIOD_PRESETS, formatCell, isNumeric, presetRange } from './reportForm
 import { exportReportExcel, exportReportPdf } from './reportExport'
 import { useReportCatalog, useReportOptions } from './useReportCatalog'
 import { loadReportView, saveReportView } from './savedReportView'
+import HighlightCards from './HighlightCards'
+import ColumnPicker from './ColumnPicker'
+import { noteReportOpened } from './recentReports'
 
 const METHODS = [
   ['CASH', 'Cash'],
@@ -69,6 +72,9 @@ const FILTER_PARAMS = [
 export default function ReportPage() {
   const { key } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  // Set when this report was opened by clicking a line of another one.
+  const cameFrom = location.state?.from
   const { can, user } = useAuth()
   const { showToast } = useToast()
   const [search, setSearch] = useSearchParams()
@@ -110,6 +116,14 @@ export default function ReportPage() {
     }
     saveReportView(user?.userId, key, query)
   }, [key, query, user?.userId, setSearch])
+
+  useEffect(() => {
+    if (def) noteReportOpened(user?.userId, def.key)
+  }, [def, user?.userId])
+
+  // Searching the lines and hidden columns are part of the saved view too.
+  const q = search.get('q') || ''
+  const hidden = useMemo(() => (search.get('hide') ? search.get('hide').split(',') : []), [search])
 
   const has = (filter) => def?.filters.includes(filter)
   const preset = search.get('preset') || (def?.period && def.period !== 'NONE' ? def.period : 'THIS_MONTH')
@@ -181,6 +195,29 @@ export default function ReportPage() {
     })
   }, [report, sort])
 
+  const columns = useMemo(() => (report ? report.columns.filter((c) => !hidden.includes(c.key)) : []), [report, hidden])
+  // Lines matching the search (every word, in any shown column).
+  const matching = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length || !report) return rows
+    return rows.filter((r) => {
+      const text = report.columns
+        .map((c) => formatCell(r[c.key], c.type))
+        .join(' ')
+        .toLowerCase()
+      return words.every((w) => text.includes(w))
+    })
+  }, [rows, q, report])
+  // While searching, the totals are worked out for the matching lines only.
+  const totals = useMemo(() => {
+    if (!report || !q.trim()) return report?.totals ?? {}
+    const out = {}
+    report.columns.forEach((c) => {
+      if (report.totals[c.key] !== undefined && c.type !== 'PERCENT') out[c.key] = matching.reduce((sum, r) => sum + (Number(r[c.key]) || 0), 0)
+    })
+    return out
+  }, [report, matching, q])
+
   // "Kigali · Cash · Grace" — the filters in force, for the page and the printed copy.
   const name = (list, id) => list?.find((o) => String(o.id) === String(id))?.name
   const filterText = [
@@ -206,9 +243,11 @@ export default function ReportPage() {
   async function exportAs(kind) {
     setExporting(kind)
     try {
-      const sorted = { ...report, rows }
-      if (kind === 'excel') await exportReportExcel(sorted, filterText)
-      else await exportReportPdf(sorted, filterText, kind)
+      // What's on screen: shown columns, matching lines in their order, their totals.
+      const view = { ...report, columns, rows: matching, totals }
+      const text = [filterText, q.trim() && `lines matching “${q.trim()}”`].filter(Boolean).join(' · ')
+      if (kind === 'excel') await exportReportExcel(view, text)
+      else await exportReportPdf(view, text, kind)
     } catch {
       showToast('Could not create the file', { type: 'error' })
     } finally {
@@ -228,7 +267,7 @@ export default function ReportPage() {
     )
   }
 
-  const filtersActive = FILTER_PARAMS.some((p) => search.get(p)) || search.get('preset') || search.get('sort')
+  const filtersActive = FILTER_PARAMS.some((p) => search.get(p)) || search.get('preset') || search.get('sort') || q || hidden.length > 0
   const select = 'w-full'
   const yearNow = new Date().getFullYear()
 
@@ -236,6 +275,11 @@ export default function ReportPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
+          {cameFrom && (
+            <Link to={cameFrom.path} className="mb-1 inline-flex items-center gap-1 text-sm text-navy-500 hover:text-orange-600">
+              <ArrowLeft size={14} /> Back to {cameFrom.title}
+            </Link>
+          )}
           <p className="text-xs font-medium uppercase tracking-wide text-orange-600">{def?.group ?? 'Reports'}</p>
           <h2 className="text-2xl font-bold text-navy-800">{def?.title ?? <Skeleton className="h-8 w-64" />}</h2>
           <p className="text-navy-400">{def?.description}</p>
@@ -486,6 +530,7 @@ export default function ReportPage() {
           report?.from ? `${report.from} → ${report.to}` : def?.period === 'NONE' && !has('year') ? 'As of now' : null,
           filterText || null,
           report ? `${report.rows.length.toLocaleString()} line${report.rows.length === 1 ? '' : 's'}` : null,
+          report && q.trim() ? `${matching.length.toLocaleString()} matching “${q.trim()}”` : null,
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -496,6 +541,8 @@ export default function ReportPage() {
 
       {!loading && report && !error && (
         <>
+          <HighlightCards highlights={report.highlights} previousFrom={report.previousFrom} previousTo={report.previousTo} />
+
           {report.chart && rows.length > 0 && <ReportChart chart={report.chart} rows={report.rows} columns={report.columns} />}
 
           {report.notes.length > 0 && (
@@ -514,78 +561,105 @@ export default function ReportPage() {
             </p>
           ) : (
             <div className="overflow-hidden rounded-lg border border-navy-100 bg-white shadow-sm">
-              <div className="max-h-[70vh] overflow-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="sticky top-0 z-10 bg-navy-50 text-navy-500">
-                    <tr>
-                      {report.columns.map((c) => {
-                        const active = sort?.key === c.key
-                        return (
-                          <th
-                            key={c.key}
-                            scope="col"
-                            className={`whitespace-nowrap px-3 py-2.5 font-medium ${isNumeric(c.type) ? 'text-right' : ''}`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setSort(active && sort.dir === 'desc' ? { key: c.key, dir: 'asc' } : { key: c.key, dir: 'desc' })}
-                              className={`inline-flex items-center gap-1 hover:text-navy-800 ${active ? 'text-navy-800' : ''}`}
-                            >
-                              {c.label}
-                              {active && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
-                            </button>
-                          </th>
-                        )
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-navy-50">
-                    {rows.slice(0, shown).map((r, i) => (
-                      <tr
-                        key={i}
-                        onClick={r._link ? () => navigate(r._link) : undefined}
-                        className={r._link ? 'cursor-pointer hover:bg-navy-50/60' : undefined}
-                      >
-                        {report.columns.map((c) => {
-                          const v = r[c.key]
-                          const negative = isNumeric(c.type) && Number(v) < 0
+              <div className="flex flex-col gap-2 border-b border-navy-100 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <label className="relative block w-full sm:w-72">
+                  <span className="sr-only">Search these lines</span>
+                  <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-navy-300" />
+                  <input
+                    type="search"
+                    value={q}
+                    onChange={(e) => setParam('q', e.target.value)}
+                    placeholder="Search these lines…"
+                    className="w-full rounded-md border border-navy-200 py-2 pl-8 pr-3 text-sm focus:border-orange-400 focus:outline-none focus:ring-1 focus:ring-orange-400"
+                  />
+                </label>
+                <div className="flex items-center justify-between gap-3 sm:justify-end">
+                  {rows.some((r) => r._link) && <span className="text-xs text-navy-400">Click a line to see what's behind it</span>}
+                  <ColumnPicker columns={report.columns} hidden={hidden} onChange={(next) => setParam('hide', next.join(','))} />
+                </div>
+              </div>
+              {matching.length === 0 ? (
+                <p className="px-5 py-10 text-center text-sm text-navy-500">No line matches “{q}”.</p>
+              ) : (
+                <div className="max-h-[70vh] overflow-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="sticky top-0 z-10 bg-navy-50 text-navy-500">
+                      <tr>
+                        {columns.map((c) => {
+                          const active = sort?.key === c.key
                           return (
-                            <td
+                            <th
                               key={c.key}
-                              className={`px-3 py-2 ${isNumeric(c.type) ? 'whitespace-nowrap text-right tabular-nums' : ''} ${
-                                negative
-                                  ? 'text-red-600'
-                                  : c.type === 'TEXT' && c === report.columns[0]
-                                    ? 'font-medium text-navy-800'
-                                    : 'text-navy-700'
-                              } ${c.type === 'DATE' ? 'whitespace-nowrap' : ''}`}
+                              scope="col"
+                              className={`whitespace-nowrap px-3 py-2.5 font-medium ${isNumeric(c.type) ? 'text-right' : ''}`}
                             >
-                              {formatCell(v, c.type)}
-                            </td>
+                              <button
+                                type="button"
+                                onClick={() => setSort(active && sort.dir === 'desc' ? { key: c.key, dir: 'asc' } : { key: c.key, dir: 'desc' })}
+                                className={`inline-flex items-center gap-1 hover:text-navy-800 ${active ? 'text-navy-800' : ''}`}
+                              >
+                                {c.label}
+                                {active && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                              </button>
+                            </th>
                           )
                         })}
                       </tr>
-                    ))}
-                  </tbody>
-                  {Object.keys(report.totals).length > 0 && (
-                    <tfoot className="sticky bottom-0 bg-navy-50 font-semibold text-navy-900">
-                      <tr className="border-t-2 border-navy-200">
-                        {report.columns.map((c, i) => (
-                          <td key={c.key} className={`px-3 py-2.5 ${isNumeric(c.type) ? 'whitespace-nowrap text-right tabular-nums' : ''}`}>
-                            {i === 0 ? 'Total' : report.totals[c.key] !== undefined ? formatCell(report.totals[c.key], c.type) : ''}
-                          </td>
-                        ))}
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </div>
-              {rows.length > shown && (
+                    </thead>
+                    <tbody className="divide-y divide-navy-50">
+                      {matching.slice(0, shown).map((r, i) => (
+                        <tr
+                          key={i}
+                          onClick={
+                            r._link
+                              ? () => navigate(r._link, { state: { from: { title: def.title, path: location.pathname + location.search } } })
+                              : undefined
+                          }
+                          className={r._link ? 'cursor-pointer hover:bg-orange-50/60' : undefined}
+                        >
+                          {columns.map((c, ci) => {
+                            const v = r[c.key]
+                            const negative = isNumeric(c.type) && Number(v) < 0
+                            return (
+                              <td
+                                key={c.key}
+                                className={`px-3 py-2 ${isNumeric(c.type) ? 'whitespace-nowrap text-right tabular-nums' : ''} ${
+                                  negative ? 'text-red-600' : c.type === 'TEXT' && ci === 0 ? 'font-medium text-navy-800' : 'text-navy-700'
+                                } ${c.type === 'DATE' ? 'whitespace-nowrap' : ''}`}
+                              >
+                                {formatCell(v, c.type)}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                    {Object.keys(totals).length > 0 && (
+                      <tfoot className="sticky bottom-0 bg-navy-50 font-semibold text-navy-900">
+                        <tr className="border-t-2 border-navy-200">
+                          {columns.map((c, i) => (
+                            <td key={c.key} className={`px-3 py-2.5 ${isNumeric(c.type) ? 'whitespace-nowrap text-right tabular-nums' : ''}`}>
+                              {i === 0
+                                ? q.trim()
+                                  ? 'Total (matching)'
+                                  : 'Total'
+                                : totals[c.key] !== undefined
+                                  ? formatCell(totals[c.key], c.type)
+                                  : ''}
+                            </td>
+                          ))}
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              )}
+              {matching.length > shown && (
                 <div className="flex items-center justify-between border-t border-navy-100 px-4 py-2 text-sm text-navy-500">
                   <span>
-                    Showing {shown.toLocaleString()} of {rows.length.toLocaleString()} — the totals and the files include them all.
+                    Showing {shown.toLocaleString()} of {matching.length.toLocaleString()} — the totals and the files include them all.
                   </span>
-                  <button type="button" onClick={() => setShown(rows.length)} className="font-medium text-orange-600 hover:text-orange-700">
+                  <button type="button" onClick={() => setShown(matching.length)} className="font-medium text-orange-600 hover:text-orange-700">
                     Show all
                   </button>
                 </div>
